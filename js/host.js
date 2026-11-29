@@ -34,6 +34,7 @@ export function startHost(app) {
         </div></div>
         <div class="over hidden" id="over"><div><h2>SHIP DESTROYED</h2><p id="over-stats"></p><button class="primary" id="restart">New game</button></div></div>
         <div class="debug hidden" id="debug"></div>
+        <div class="corner hidden" id="corner"><div class="qr-sm" id="qr-sm"></div><div><div class="small">Join or rejoin</div><b id="c-code"></b><div id="c-open" class="small"></div></div></div>
       </div>
     </div>`;
 
@@ -50,33 +51,49 @@ export function startHost(app) {
       code = c;
       const url = `${location.origin}${location.pathname}?room=${c}${transportName() === 'local' ? '&net=local' : ''}`;
       $('h-code').textContent = c; $('big-code').textContent = c; $('join-url').textContent = url.replace(/^https?:\/\//, '');
-      try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } catch (e) { $('qr').textContent = c; }
+      $('c-code').textContent = c;
+      try {
+        const q = window.qrcode(0, 'M'); q.addData(url); q.make();
+        const svg = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+        $('qr').innerHTML = svg; $('qr-sm').innerHTML = svg;
+      } catch (e) { $('qr').textContent = c; }
     },
-    onConnect(conn) { clients.set(conn.id, { conn, role: null, clientId: null, rtt: null, inCount: 0, joinedAt: performance.now() }); },
+    onConnect(conn) { clients.set(conn.id, { conn, role: null, clientId: null, rtt: null, inCount: 0, joinedAt: performance.now(), lastSeen: performance.now() }); },
     onData(conn, m) {
       const cl = clients.get(conn.id); if (!cl || !m) return;
-      cl.inCount++;
+      cl.inCount++; cl.lastSeen = performance.now();
       if (m.t === 'hello') return hello(cl, m);
       if (m.t === 'ping') return conn.send({ t: 'pong', ts: m.ts });
       if (m.t === 'rtt') { cl.rtt = m.ms; return; }
       if (m.t === 'in' && cl.role && running) applyInput(game, cl.role, m.a, m.v);
     },
-    onClose(conn) {
-      const cl = clients.get(conn.id); clients.delete(conn.id);
-      if (cl && cl.role && holders[cl.role] === cl.clientId) {
-        delete holders[cl.role];
-        if (cl.role === 'helm') applyInput(game, 'helm', 'turn', 0); // never leave the ship spinning
-        if (cl.role === 'science') applyInput(game, 'science', 'scan', null);
-      }
-      renderSlots();
-    },
+    onClose(conn) { dropClient(conn.id); },
     onError(err) { $('join-url').textContent = 'Network error: ' + (err.message || err.type) + '. Reload to try again.'; },
   });
+
+  // A phone that is swiped away or loses signal may never send a clean "close".
+  // Stations ping every 2 seconds, so 6 seconds of silence means it is gone.
+  const SILENT_MS = 6000;
+  function dropClient(id) {
+    const cl = clients.get(id); if (!cl) return;
+    clients.delete(id);
+    try { cl.conn.close(); } catch (e) {}
+    if (cl.role && holders[cl.role] === cl.clientId) {
+      delete holders[cl.role];
+      if (cl.role === 'helm') applyInput(game, 'helm', 'turn', 0); // never leave the ship spinning
+      if (cl.role === 'science') applyInput(game, 'science', 'scan', null);
+    }
+    renderSlots();
+  }
+  setInterval(() => {
+    const now = performance.now();
+    for (const [id, c] of clients) if (now - c.lastSeen > SILENT_MS) dropClient(id);
+  }, 1000);
 
   function hello(cl, m) {
     if (!ROLES.includes(m.role)) return cl.conn.send({ t: 'reject', reason: 'Unknown station' });
     const holder = holders[m.role];
-    const holderLive = holder && [...clients.values()].some((c) => c !== cl && c.clientId === holder && c.role === m.role);
+    const holderLive = holder && [...clients.values()].some((c) => c !== cl && c.clientId === holder && c.role === m.role && performance.now() - c.lastSeen < SILENT_MS);
     if (holderLive && holder !== m.clientId) return cl.conn.send({ t: 'reject', reason: `${ROLE_NAMES[m.role]} is taken. Pick another station` });
     // Same device coming back: drop its stale connection.
     for (const [id, c] of clients) if (c !== cl && c.clientId === m.clientId) { clients.delete(id); try { c.conn.close(); } catch (e) {} }
@@ -90,10 +107,13 @@ export function startHost(app) {
     const aboard = ROLES.filter((r) => holders[r]);
     $('slots').innerHTML = ROLES.map((r) => `<div class="slot ${holders[r] ? 'on' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? 'Ready' : 'Open'}</div>`).join('');
     $('h-players').textContent = aboard.length;
+    const open = ROLES.filter((r) => !holders[r]).map((r) => ROLE_NAMES[r]);
+    $('c-open').textContent = open.length ? `Open: ${open.join(', ')}` : 'All stations crewed';
+    $('corner').classList.toggle('alert', open.length > 0);
   }
   renderSlots();
 
-  $('launch').addEventListener('click', () => { running = true; startedAt = performance.now(); $('lobby').classList.add('hidden'); broadcastAll({ t: 'start' }); });
+  $('launch').addEventListener('click', () => { running = true; startedAt = performance.now(); $('lobby').classList.add('hidden'); $('corner').classList.remove('hidden'); broadcastAll({ t: 'start' }); });
   $('restart').addEventListener('click', () => { game = newGame(); $('over').classList.add('hidden'); broadcastAll({ t: 'start' }); });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'd' || e.key === 'D') $('debug').classList.toggle('hidden');

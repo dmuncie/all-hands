@@ -7,10 +7,16 @@ const params = new URLSearchParams(location.search);
 
 function landing() {
   const presetRoom = (params.get('room') || '').toUpperCase().slice(0, 4);
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem('ah-last') || 'null'); } catch (e) {}
+  // Offer the old seat if it was in the last 4 hours and matches the code we were sent to.
+  if (last && (Date.now() - last.at > 4 * 3600e3 || (presetRoom && presetRoom !== last.room) || !ROLE_INFO[last.role])) last = null;
+  landing.last = last;
   app.innerHTML = `
     <div class="landing"><div class="card">
       <div class="logo">ALL HANDS</div>
       <p class="tag">A starship bridge for 3 to 5 people. One screen on the TV, everyone else on a phone.</p>
+      ${last ? `<button class="primary" id="rejoin" style="margin:0 0 8px">Rejoin room ${last.room} as ${ROLE_INFO[last.role].name}</button>` : ''}
       <div id="join">
         <label class="field" for="code">Room code</label>
         <input id="code" class="code-in" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${presetRoom}" placeholder="ABCD">
@@ -33,6 +39,8 @@ function landing() {
     });
   }
   document.getElementById('host').addEventListener('click', () => startHost(app));
+  const rj = document.getElementById('rejoin');
+  if (rj) rj.addEventListener('click', () => startStation(app, last.room, last.role, landing));
 }
 
 if (params.get('host') === '1') startHost(app);

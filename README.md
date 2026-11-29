@@ -9,7 +9,9 @@ This build exists to pass **Gate 1**: 4 phones stay in sync for a full 45 minute
 1. On the laptop connected to the TV, open the game and click **Host a game on this screen**.
 2. Players scan the QR code or open the link, enter the room code, and pick a station.
 3. When the slots fill, click **Launch**.
-4. Press **D** on the TV for connection stats. Press **L** to show the room code again mid-game.
+4. Press **D** on the TV for connection stats. Press **L** to show the full lobby again mid-game.
+
+**Rejoining:** a QR code and the room code stay in the TV's bottom right corner during play. It turns amber and lists open stations when someone drops. A player who closed their tab scans it and taps **Rejoin**. The TV frees a station after 6 seconds of silence from that phone.
 
 Everyone needs to be on the same Wi-Fi for the first tests. Playing across the internet works most of the time, but some home and mobile networks block direct connections.
 
@@ -22,6 +24,7 @@ Run one 45 minute session with 4 phones and fill this in.
 - [ ] No phone showed "Connection lost" for more than 5 seconds
 - [ ] A phone that locked its screen got its station back when unlocked
 - [ ] A phone that reloaded the page got its station back
+- [ ] A phone that swiped the game away rejoined from the corner QR code
 - [ ] The TV never froze or stuttered
 - [ ] Session ran the full 45 minutes
 

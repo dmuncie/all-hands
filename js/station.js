@@ -23,6 +23,8 @@ function clientId() {
 export function startStation(app, code, role, onExit) {
   const info = ROLE_INFO[role];
   const myId = clientId();
+  // Remember the seat so a player who closed the tab can rejoin in one tap.
+  try { localStorage.setItem('ah-last', JSON.stringify({ room: code.toUpperCase(), role, at: Date.now() })); } catch (e) {}
   let link = null, welcomed = false, ui = null, prev = null, cur = null, recvAt = 0, retry = 0, pingTimer = null, exited = false;
 
   app.innerHTML = `<div class="station" style="--role:${info.color}" id="st">
