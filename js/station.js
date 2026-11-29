@@ -1,0 +1,282 @@
+// Station: one player's phone. Sends inputs, draws its own slice of the ship.
+import { joinRoom } from './net.js';
+import { fitCanvas, drawTactical, blend } from './draw.js';
+
+export const ROLE_INFO = {
+  helm: { name: 'Helm', blurb: 'Steer, dodge, jump', color: 'var(--helm)' },
+  tactical: { name: 'Tactical', blurb: 'Lock, fire, shields', color: 'var(--tactical)' },
+  engineering: { name: 'Engineering', blurb: 'Power, heat, repairs', color: 'var(--engineering)' },
+  science: { name: 'Science/Ops', blurb: 'Scan, warn, plot jumps', color: 'var(--science)' },
+};
+const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
+
+// One id per browser tab. sessionStorage survives a reload (so a player who
+// refreshes gets their station back) but is not shared between tabs.
+function clientId() {
+  try {
+    let id = sessionStorage.getItem('ah-client');
+    if (!id) { id = 'c' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('ah-client', id); }
+    return id;
+  } catch (e) { return window.__ahId || (window.__ahId = 'c' + Math.random().toString(36).slice(2, 10)); }
+}
+
+export function startStation(app, code, role, onExit) {
+  const info = ROLE_INFO[role];
+  const myId = clientId();
+  let link = null, welcomed = false, ui = null, prev = null, cur = null, recvAt = 0, retry = 0, pingTimer = null, exited = false;
+
+  app.innerHTML = `<div class="station" style="--role:${info.color}" id="st">
+    <div class="st-head"><h2>${info.name}</h2><span class="small">Room ${code}</span>
+      <div class="net"><span class="dot" id="dot"></span><span id="ping">…</span></div></div>
+    <div id="body"><div class="panel">Connecting to room ${code}…</div></div>
+  </div>
+  <div class="cover hidden" id="cover"></div>`;
+  const $ = (id) => document.getElementById(id);
+  const send = (a, v) => link && link.send({ t: 'in', a, v });
+
+  function cover(text, buttons) {
+    const c = $('cover');
+    if (!text) { c.classList.add('hidden'); return; }
+    c.innerHTML = `<div><p>${text}</p>${buttons || ''}</div>`; c.classList.remove('hidden');
+    const back = c.querySelector('[data-back]'); if (back) back.onclick = leave;
+  }
+  function leave() { exited = true; clearInterval(pingTimer); if (link) link.close(); onExit(); }
+
+  function connect() {
+    link = joinRoom(code, {
+      onOpen() { retry = 0; link.send({ t: 'hello', role, clientId: myId }); },
+      onData(m) {
+        if (m.t === 'reject') { cover(m.reason, '<button class="primary" data-back>Back</button>'); exited = true; link.close(); return; }
+        if (m.t === 'welcome') {
+          welcomed = true; $('dot').classList.remove('bad'); cover(m.running ? null : 'Aboard. Waiting for the host to launch…');
+          if (!ui) { ui = BUILD[role]($('body'), send); }
+          return;
+        }
+        if (m.t === 'start') { cover(null); return; }
+        if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms }); return; }
+        if (m.t === 's') {
+          prev = cur; cur = m.s; recvAt = performance.now();
+          if (m.run && !$('cover').classList.contains('hidden') && !cur.over) cover(null);
+          if (cur.over) cover('Ship destroyed. Waiting for the host to start a new game.');
+          if (ui) ui.update(cur);
+          if (m.ev) for (const t of m.ev) toast(t);
+        }
+      },
+      onClose() { lost(); },
+      onError(err) {
+        if (!welcomed) { cover((err && err.message) || 'Could not connect', '<button class="primary" data-back>Back</button>'); exited = true; return; }
+        lost();
+      },
+    });
+  }
+  function lost() {
+    if (exited) return;
+    $('dot').classList.add('bad'); $('ping').textContent = 'lost';
+    cover('Connection lost. Reconnecting…', '<button class="secondary" data-back>Leave</button>');
+    const wait = Math.min(5000, 800 * ++retry);
+    setTimeout(() => { if (!exited) connect(); }, wait);
+  }
+  connect();
+  pingTimer = setInterval(() => link && link.send({ t: 'ping', ts: performance.now() }), 2000);
+
+  // Reconnect fast when the phone wakes up.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !exited && $('dot').classList.contains('bad')) connect(); });
+
+  // Keep the screen awake once the player touches it.
+  let wake = null;
+  const askWake = () => { if ('wakeLock' in navigator && !wake) navigator.wakeLock.request('screen').then((w) => { wake = w; w.addEventListener('release', () => { wake = null; }); }).catch(() => {}); };
+  document.addEventListener('pointerdown', askWake);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) askWake(); });
+
+  let toastTimer = null;
+  function toast(text) {
+    let el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+    el.textContent = text; el.style.setProperty('--role', info.color); el.classList.remove('hidden');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    if (navigator.vibrate) navigator.vibrate(60);
+  }
+
+  // Smooth canvas drawing between 10Hz updates.
+  function frame() {
+    if (exited) return;
+    if (ui && ui.draw && cur) ui.draw(blend(prev, cur, Math.min(1, (performance.now() - recvAt) / 100)));
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__station = { get state() { return cur; }, send, role };
+}
+
+// Press-and-hold helper that works for touch and mouse.
+function hold(el, down, up) {
+  const on = (e) => { e.preventDefault(); el.setPointerCapture && el.setPointerCapture(e.pointerId); el.classList.add('on'); down(); };
+  const off = () => { if (!el.classList.contains('on')) return; el.classList.remove('on'); up(); };
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+const range = (s, e) => Math.round(Math.hypot(e.x - s.ship.x, e.y - s.ship.y));
+const inArc = (s, e) => { let d = Math.atan2(e.y - s.ship.y, e.x - s.ship.x) - s.ship.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d) <= Math.PI / 4; };
+const deg = (h) => Math.round(((h * 180) / Math.PI + 90 + 360) % 360);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ------------------------------------------------------------------ roles
+const BUILD = {
+  helm(body, send) {
+    body.innerHTML = `
+      <div class="panel"><canvas class="radar" id="radar"></canvas>
+        <div class="kv" style="margin-top:8px"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div></div>
+      <div class="grid2"><button class="btn role big" id="left">◀ Port</button><button class="btn role big" id="right">Starboard ▶</button></div>
+      <div class="panel"><h3>Throttle <b id="thr">30</b>%</h3><input type="range" class="slider" id="throttle" min="0" max="100" value="30"></div>
+      <div class="grid2"><button class="btn big" id="evade">Evasive</button><button class="btn big" id="jump">Jump</button></div>
+      <p class="small">You see contacts as blips only. Torpedoes show up just 2 seconds out, so listen for Science.</p>`;
+    const $ = (id) => body.querySelector('#' + id);
+    hold($('left'), () => send('turn', -1), () => send('turn', 0));
+    hold($('right'), () => send('turn', 1), () => send('turn', 0));
+    let thrTimer = null;
+    $('throttle').addEventListener('input', (e) => { $('thr').textContent = e.target.value; clearTimeout(thrTimer); thrTimer = setTimeout(() => send('throttle', e.target.value / 100), 40); });
+    $('evade').addEventListener('click', () => send('evade'));
+    $('jump').addEventListener('click', () => send('jump'));
+    const cv = $('radar');
+    return {
+      update(s) {
+        $('hd').textContent = deg(s.ship.h); $('spd').textContent = s.ship.v;
+        $('coords').textContent = s.sci.plot.ready ? 'ready' : 'none';
+        $('evade').textContent = s.ship.evading ? 'EVADING' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
+        $('evade').disabled = s.ship.evadeIn > 0 && !s.ship.evading;
+        $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
+        if (document.activeElement !== $('throttle')) { $('throttle').value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
+      },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 650, blipsOnly: true, torpRange: 260, grid: true }); },
+    };
+  },
+
+  tactical(body, send) {
+    body.innerHTML = `
+      <div class="panel"><h3>Contacts</h3><div id="contacts"></div></div>
+      <div class="panel"><h3>Beam frequency</h3><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div></div>
+      <div class="panel"><button class="btn role big" id="beam" style="width:100%">Fire beams</button><div class="bar" style="margin-top:8px"><i id="charge"></i></div></div>
+      <div class="panel"><h3>Torpedoes <b id="torps">0</b> left in the magazine</h3><div class="grid2" id="tubes"></div></div>
+      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>`;
+    const $ = (id) => body.querySelector('#' + id);
+    for (const b of body.querySelectorAll('[data-freq]')) b.addEventListener('click', () => send('freq', b.dataset.freq));
+    $('beam').addEventListener('click', () => send('fireBeam'));
+    let shieldsUp = true, red = false;
+    $('shields').addEventListener('click', () => send('shields', !shieldsUp));
+    $('alert').addEventListener('click', () => send('alert', red ? 'normal' : 'red'));
+    // These lists re-render 10 times a second, so act on pointerdown; a click could be lost mid-redraw.
+    $('contacts').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-lock]'); if (b) { e.preventDefault(); send('lock', b.dataset.lock); } });
+    $('tubes').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-tube]'); if (b && !b.disabled) { e.preventDefault(); send(b.dataset.act, Number(b.dataset.tube)); } });
+    return {
+      update(s) {
+        $('contacts').innerHTML = s.enemies.filter((e) => range(s, e) <= 900).map((e) => {
+          const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
+          const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
+          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}</b>
+            <div class="small">${range(s, e)} m · ${inArc(s, e) ? '<span style="color:var(--good)">in arc</span>' : 'out of arc'} · shield ${e.shield}%</div></div>
+            <button class="btn ${locked && prog >= 1 ? 'on' : 'role'}" data-lock="${e.id}">${label}</button></div>`;
+        }).join('') || '<p class="small">No contacts in weapons range</p>';
+        for (const b of body.querySelectorAll('[data-freq]')) b.classList.toggle('on', b.dataset.freq === s.tac.freq);
+        $('charge').style.width = s.tac.beam + '%';
+        $('beam').textContent = s.tac.beam >= 100 ? 'Fire beams' : `Charging ${s.tac.beam}%`;
+        $('torps').textContent = s.tac.torps;
+        $('tubes').innerHTML = s.tac.tubes.map((t, i) => t.state === 'loaded'
+          ? `<button class="btn on" data-tube="${i}" data-act="fireTube">Fire tube ${i + 1}</button>`
+          : t.state === 'loading' ? `<button class="btn" disabled>Loading ${Math.round(t.prog * 100)}%</button>`
+          : `<button class="btn role" data-tube="${i}" data-act="loadTube" ${s.tac.torps ? '' : 'disabled'}>Load tube ${i + 1}</button>`).join('');
+        shieldsUp = s.shields.up; red = s.alert === 'red';
+        $('shields').textContent = shieldsUp ? 'Shields up' : 'Shields DOWN'; $('shields').classList.toggle('on', shieldsUp);
+        $('alert').textContent = red ? 'Cancel red alert' : 'Red alert';
+      },
+    };
+  },
+
+  engineering(body, send) {
+    body.innerHTML = `
+      <div class="panel"><div class="kv"><span>Spare power <b id="spare">0</b></span><span>Coolant <b id="cool">3</b></span><span>Hull <b id="hull">100</b></span></div>
+        <div class="kv"><span>Shields <b id="sh">70 / 70</b></span><span class="small" id="coolnext"></span></div></div>
+      <div class="panel" id="systems">${SYSTEMS.map((k) => `
+        <div class="sysrow" data-sys="${k}">
+          <div class="top"><span class="name">${k}</span><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
+          <div class="meta"><div>Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div>Health <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div></div>
+          <div class="small" data-status></div>
+          <div class="acts"><button class="btn" data-team="0">Team 1</button><button class="btn" data-team="1">Team 2</button><button class="btn" data-cool>Coolant</button></div>
+        </div>`).join('')}</div>
+      <p class="small">You can't see outside the ship. Ask the crew what's coming before you move power.</p>`;
+    const $ = (id) => body.querySelector('#' + id);
+    let last = null;
+    $('systems').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-sys]'); if (!row || !last) return; const k = row.dataset.sys;
+      const pm = e.target.closest('[data-pm]'), pip = e.target.closest('[data-pip]'), team = e.target.closest('[data-team]');
+      if (pm) send('power', { sys: k, delta: Number(pm.dataset.pm) });
+      else if (pip) { const i = Number(pip.dataset.pip) + 1; send('power', { sys: k, value: last.power[k] === i ? i - 1 : i }); }
+      else if (team) { const i = Number(team.dataset.team); send('team', { i, sys: last.teams[i] === k ? null : k }); }
+      else if (e.target.closest('[data-cool]')) send('coolant', k);
+    });
+    return {
+      update(s) {
+        last = s;
+        const used = SYSTEMS.reduce((n, k) => n + s.power[k], 0);
+        $('spare').textContent = 12 - used; $('cool').textContent = s.coolant.charges + '/3';
+        $('coolnext').textContent = s.coolant.next ? `next coolant in ${s.coolant.next}s` : '';
+        $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front} / ${s.shields.aft}` : 'DOWN';
+        for (const row of body.querySelectorAll('[data-sys]')) {
+          const k = row.dataset.sys, y = s.sys[k];
+          row.querySelectorAll('[data-pip]').forEach((p, i) => { p.className = (i < s.power[k] ? 'on ' : '') + (i >= 4 ? 'oc ' : '') + (i >= y.max ? 'x' : ''); });
+          row.querySelector('[data-heat]').style.width = y.heat + '%'; row.querySelector('[data-heatv]').textContent = y.heat + '%';
+          row.querySelector('[data-hp]').style.width = (100 - y.dmg) + '%'; row.querySelector('[data-hpv]').textContent = (100 - y.dmg) + '%';
+          const st = [];
+          if (y.fire) st.push(`<span class="fire">FIRE</span>${y.fireProg ? ` (out in ${Math.ceil((1 - y.fireProg) * 8)}s)` : ''}`);
+          if (y.off) st.push(`<span class="offline">OFFLINE ${Math.ceil(y.off)}s</span>`);
+          if (y.heat >= 75 && !y.off) st.push('<span class="offline">Overheating</span>');
+          row.querySelector('[data-status]').innerHTML = st.join(' · ');
+          row.querySelectorAll('[data-team]').forEach((b) => b.classList.toggle('on', s.teams[Number(b.dataset.team)] === k));
+        }
+      },
+    };
+  },
+
+  science(body, send) {
+    body.innerHTML = `
+      <div class="panel"><canvas class="radar" id="lr"></canvas></div>
+      <div class="panel warnings hidden" id="warn"></div>
+      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts"></div></div>
+      <div class="panel"><h3>Main screen</h3><div class="grid3">
+        <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
+      <div class="panel"><h3>Jump plot. Match the sensor readings: <b id="reading"></b></h3>
+        <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
+        <p class="small" id="plotted"></p></div>`;
+    const $ = (id) => body.querySelector('#' + id);
+    let last = null, scanning = null;
+    body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('click', () => send('screen', b.dataset.screen)));
+    body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { if (last) { const i = Number(b.dataset.dial); send('dial', { i, value: last.sci.plot.dials[i] + Number(b.dataset.d) }); } }));
+    // Contacts re-render each update, so scan holding is tracked on the container.
+    const list = $('contacts');
+    list.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-scan]'); if (!b) return; e.preventDefault(); scanning = b.dataset.scan; send('scan', scanning); });
+    const stop = () => { if (scanning) { scanning = null; send('scan', null); } };
+    window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+    list.addEventListener('contextmenu', (e) => e.preventDefault());
+    const cv = $('lr');
+    return {
+      update(s) {
+        last = s;
+        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / 130).sort((a, b) => a - b);
+        $('warn').classList.toggle('hidden', !incoming.length);
+        $('warn').innerHTML = incoming.map((t) => `<div>Incoming torpedo: ${Math.max(0, t).toFixed(0)}s</div>`).join('');
+        $('contacts').innerHTML = s.enemies.map((e) => {
+          const r = range(s, e), inR = r <= s.sci.range;
+          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}</b>
+            <div class="small">${r} m · ${e.scanned ? 'scanned' : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
+            <div class="bar" style="margin-top:4px"><i style="width:${Math.round(e.scanProg * 100)}%"></i></div></div>
+            <button class="btn ${scanning === e.id ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : 'Scan'}</button></div>`;
+        }).join('') || '<p class="small">No contacts</p>';
+        body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
+        const p = s.sci.plot;
+        $('reading').textContent = p.target.join(' · ');
+        p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', d === p.target[i]); });
+        $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : '';
+      },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 1300, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
+    };
+  },
+};

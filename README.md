@@ -1,0 +1,49 @@
+# All Hands (network prototype)
+
+A starship bridge game for 3 to 5 people. The host's browser runs the ship and shows the main viewscreen on a TV. Everyone else joins from a phone, tablet, or laptop with a 4 letter room code.
+
+This build exists to pass **Gate 1**: 4 phones stay in sync for a full 45 minute session.
+
+## How to play a test session
+
+1. On the laptop connected to the TV, open the game and click **Host a game on this screen**.
+2. Players scan the QR code or open the link, enter the room code, and pick a station.
+3. When the slots fill, click **Launch**.
+4. Press **D** on the TV for connection stats. Press **L** to show the room code again mid-game.
+
+Everyone needs to be on the same Wi-Fi for the first tests. Playing across the internet works most of the time, but some home and mobile networks block direct connections.
+
+## Gate 1 checklist
+
+Run one 45 minute session with 4 phones and fill this in.
+
+- [ ] All 4 phones joined within 2 minutes of opening the link
+- [ ] Ping on the debug panel stayed under 150 ms for every phone
+- [ ] No phone showed "Connection lost" for more than 5 seconds
+- [ ] A phone that locked its screen got its station back when unlocked
+- [ ] A phone that reloaded the page got its station back
+- [ ] The TV never froze or stuttered
+- [ ] Session ran the full 45 minutes
+
+Also write down: which phones and browsers, which station felt boring, and anything that confused people.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `index.html` | Single page; routes to the landing, host, or station screen |
+| `js/net.js` | Room codes and connections. PeerJS for real devices, BroadcastChannel for local tests (`?net=local`) |
+| `js/sim.js` | The ship simulation. Runs only on the host |
+| `js/host.js` | TV screen, lobby, state broadcast at 10 updates a second |
+| `js/station.js` | The four phone stations |
+| `js/draw.js` | Canvas drawing for the TV and phone radars |
+
+No build step. Any static web host works, but it must be served over HTTPS for phones to connect.
+
+## Local testing
+
+```
+python3 -m http.server 8765
+```
+
+Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhost:8765/?net=local&room=CODE` in up to 4 more tabs of the same browser.

@@ -1,0 +1,170 @@
+// Host: runs the simulation, draws the main viewscreen, relays state to stations.
+import { hostRoom, transportName } from './net.js';
+import { newGame, step, applyInput, snapshot, SYSTEMS, BEAM_RANGE } from './sim.js';
+import { fitCanvas, drawTactical, drawForward } from './draw.js';
+
+const ROLES = ['helm', 'tactical', 'engineering', 'science'];
+const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops' };
+const TICK = 1 / 30, SEND_MS = 100;
+
+export function startHost(app) {
+  app.innerHTML = `
+    <div class="host" id="host">
+      <div class="hud">
+        <div class="stat"><b>Hull</b><span id="h-hull">100</span></div>
+        <div class="stat"><b>Shields</b><span id="h-sh">70 / 70</span></div>
+        <div class="stat"><b>Power</b><span id="h-pw">3 3 3 3</span></div>
+        <div class="stat"><b>Speed</b><span id="h-sp">0</span></div>
+        <div class="stat" id="h-alert"></div>
+        <div class="code">Room <b id="h-code">····</b> · <span id="h-players">0</span>/4 aboard · <span id="h-time">0:00</span></div>
+      </div>
+      <div class="view" id="view">
+        <canvas id="screen"></canvas>
+        <div class="log" id="log"></div>
+        <div class="lobby" id="lobby"><div class="lobby-inner">
+          <div class="qr" id="qr"></div>
+          <div>
+            <div class="small">Join on your phone, room code</div>
+            <div class="big-code" id="big-code">····</div>
+            <div class="join-url" id="join-url">Connecting…</div>
+            <div class="slots" id="slots"></div>
+            <button class="primary" id="launch">Launch</button>
+            <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
+          </div>
+        </div></div>
+        <div class="over hidden" id="over"><div><h2>SHIP DESTROYED</h2><p id="over-stats"></p><button class="primary" id="restart">New game</button></div></div>
+        <div class="debug hidden" id="debug"></div>
+      </div>
+    </div>`;
+
+  const $ = (id) => document.getElementById(id);
+  let game = newGame(), running = false, startedAt = 0;
+  const clients = new Map(); // conn.id -> { conn, role, clientId, rtt, inCount, joinedAt, reconnects }
+  const holders = {}; // role -> clientId
+  const reconnects = {};
+  const net = { sent: 0, bytes: 0, rate: 0, bytesRate: 0, lastCalc: performance.now() };
+  let code = null;
+
+  const room = hostRoom({
+    onOpen(c) {
+      code = c;
+      const url = `${location.origin}${location.pathname}?room=${c}${transportName() === 'local' ? '&net=local' : ''}`;
+      $('h-code').textContent = c; $('big-code').textContent = c; $('join-url').textContent = url.replace(/^https?:\/\//, '');
+      try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } catch (e) { $('qr').textContent = c; }
+    },
+    onConnect(conn) { clients.set(conn.id, { conn, role: null, clientId: null, rtt: null, inCount: 0, joinedAt: performance.now() }); },
+    onData(conn, m) {
+      const cl = clients.get(conn.id); if (!cl || !m) return;
+      cl.inCount++;
+      if (m.t === 'hello') return hello(cl, m);
+      if (m.t === 'ping') return conn.send({ t: 'pong', ts: m.ts });
+      if (m.t === 'rtt') { cl.rtt = m.ms; return; }
+      if (m.t === 'in' && cl.role && running) applyInput(game, cl.role, m.a, m.v);
+    },
+    onClose(conn) {
+      const cl = clients.get(conn.id); clients.delete(conn.id);
+      if (cl && cl.role && holders[cl.role] === cl.clientId) {
+        delete holders[cl.role];
+        if (cl.role === 'helm') applyInput(game, 'helm', 'turn', 0); // never leave the ship spinning
+        if (cl.role === 'science') applyInput(game, 'science', 'scan', null);
+      }
+      renderSlots();
+    },
+    onError(err) { $('join-url').textContent = 'Network error: ' + (err.message || err.type) + '. Reload to try again.'; },
+  });
+
+  function hello(cl, m) {
+    if (!ROLES.includes(m.role)) return cl.conn.send({ t: 'reject', reason: 'Unknown station' });
+    const holder = holders[m.role];
+    const holderLive = holder && [...clients.values()].some((c) => c !== cl && c.clientId === holder && c.role === m.role);
+    if (holderLive && holder !== m.clientId) return cl.conn.send({ t: 'reject', reason: `${ROLE_NAMES[m.role]} is taken. Pick another station` });
+    // Same device coming back: drop its stale connection.
+    for (const [id, c] of clients) if (c !== cl && c.clientId === m.clientId) { clients.delete(id); try { c.conn.close(); } catch (e) {} }
+    if (holder === m.clientId) reconnects[m.role] = (reconnects[m.role] || 0) + 1;
+    cl.role = m.role; cl.clientId = m.clientId; holders[m.role] = m.clientId;
+    cl.conn.send({ t: 'welcome', role: m.role, code, running });
+    renderSlots();
+  }
+
+  function renderSlots() {
+    const aboard = ROLES.filter((r) => holders[r]);
+    $('slots').innerHTML = ROLES.map((r) => `<div class="slot ${holders[r] ? 'on' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? 'Ready' : 'Open'}</div>`).join('');
+    $('h-players').textContent = aboard.length;
+  }
+  renderSlots();
+
+  $('launch').addEventListener('click', () => { running = true; startedAt = performance.now(); $('lobby').classList.add('hidden'); broadcastAll({ t: 'start' }); });
+  $('restart').addEventListener('click', () => { game = newGame(); $('over').classList.add('hidden'); broadcastAll({ t: 'start' }); });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'd' || e.key === 'D') $('debug').classList.toggle('hidden');
+    if (e.key === 'l' || e.key === 'L') $('lobby').classList.toggle('hidden'); // show the code again mid-game
+  });
+
+  function broadcastAll(m) { for (const c of clients.values()) if (c.role) c.conn.send(m); }
+
+  // ---- simulation loop (setInterval keeps ticking if the tab loses focus briefly)
+  let last = performance.now(), acc = 0;
+  setInterval(() => {
+    const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
+    while (acc >= TICK) { if (running) step(game, TICK); acc -= TICK; }
+  }, 1000 / 60);
+
+  // ---- state broadcast
+  setInterval(() => {
+    if (!clients.size) { game.events = []; return; }
+    const snap = snapshot(game), evs = game.events; game.events = [];
+    for (const c of clients.values()) {
+      if (!c.role) continue;
+      const mine = evs.filter((e) => e.role === c.role).map((e) => e.text);
+      const msg = { t: 's', s: snap, ev: mine.length ? mine : undefined, run: running };
+      c.conn.send(msg);
+      net.sent++; net.bytes += JSON.stringify(msg).length;
+    }
+    const now = performance.now();
+    if (now - net.lastCalc > 1000) {
+      const sec = (now - net.lastCalc) / 1000;
+      net.rate = net.sent / sec; net.bytesRate = net.bytes / sec; net.sent = 0; net.bytes = 0; net.lastCalc = now;
+      for (const c of clients.values()) { c.inRate = c.inCount / sec; c.inCount = 0; }
+      renderDebug();
+    }
+  }, SEND_MS);
+
+  function renderDebug() {
+    if ($('debug').classList.contains('hidden')) return;
+    const up = running ? (performance.now() - startedAt) / 1000 : 0;
+    const rows = [...clients.values()].map((c) => `<tr><td>${c.role ? ROLE_NAMES[c.role] : 'joining'}</td><td>${c.rtt == null ? '…' : c.rtt + ' ms'}</td><td>${(c.inRate || 0).toFixed(1)}/s in</td><td>${reconnects[c.role] || 0} rejoin</td></tr>`).join('');
+    $('debug').innerHTML = `<b>Network</b> (${transportName()})<br>Session ${fmt(up)} · ${net.rate.toFixed(0)} msg/s out · ${(net.bytesRate / 1024).toFixed(1)} KB/s<table>${rows || '<tr><td>No stations</td></tr>'}</table>`;
+  }
+
+  // ---- render loop
+  const canvas = $('screen');
+  function frame() {
+    const { ctx, W, H } = fitCanvas(canvas);
+    const v = snapshot(game);
+    v.fx = game.fx; // full-precision effects on the TV
+    const mode = game.sci.screen;
+    if (mode === 'forward') drawForward(ctx, W, H, v, performance.now() / 1000);
+    else drawTactical(ctx, W, H, v, { scale: mode === 'long' ? Math.min(W, H) / 4200 : Math.min(W, H) / 1500, labels: true, grid: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    $('h-hull').textContent = v.hull;
+    $('h-sh').textContent = v.shields.up ? `${v.shields.front} / ${v.shields.aft}` : 'DOWN';
+    $('h-pw').textContent = SYSTEMS.map((k) => v.sys[k].off ? 'X' : v.power[k]).join(' ');
+    $('h-sp').textContent = v.ship.v;
+    $('h-alert').textContent = v.alert === 'red' ? 'RED ALERT' : (v.ship.spool ? `JUMP IN ${Math.ceil(v.ship.spool)}` : '');
+    $('host').classList.toggle('redalert', v.alert === 'red');
+    $('h-time').textContent = fmt(running ? (performance.now() - startedAt) / 1000 : 0);
+    $('log').innerHTML = v.log.slice(-5).map((l) => `<div>${escapeHtml(l.text)}</div>`).join('');
+    if (game.over && $('over').classList.contains('hidden')) {
+      $('over').classList.remove('hidden');
+      $('over-stats').textContent = `Survived ${fmt(game.over.at)} · ${game.stats.kills} raiders destroyed · ${game.stats.dodged} torpedoes dodged · ${game.stats.fires} fires`;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // Keep the TV awake.
+  if ('wakeLock' in navigator) { const lock = () => navigator.wakeLock.request('screen').catch(() => {}); lock(); document.addEventListener('visibilitychange', () => { if (!document.hidden) lock(); }); }
+  window.__host = { get game() { return game; }, clients, holders, room }; // for testing
+}
+
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
