@@ -18,7 +18,7 @@ export const TYPES = {
   raider: { name: 'Corsair Raider', shield: 100, hull: 100, speed: 85, orbitR: 380, orbitW: 0.22, torp: [8, 12], torpDmg: 20, dodge: 0.25 },
   interceptor: { name: 'Corsair Interceptor', shield: 60, hull: 60, speed: 130, orbitR: 300, orbitW: 0.4, torp: [7, 10], torpDmg: 12, dodge: 0.4 },
   cruiser: { name: 'Corsair Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [5, 7], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
-  platform: { name: 'Mine Platform', shield: 80, hull: 80, speed: 0, orbitR: 0, orbitW: 0, torp: [6, 8], torpDmg: 16, dodge: 0 },
+  platform: { name: 'Mine Platform', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
 };
 
 export function newGame(mode = 'free') {
@@ -150,9 +150,10 @@ export function applyInput(s, role, a, v) {
     }
     case 'screen': if (['tactical', 'long', 'forward'].includes(v)) s.sci.screen = v; break;
     case 'dial': {
-      const { i, value } = v || {};
-      if (i < 0 || i > 2) break;
-      s.sci.plot.dials[i] = ((Math.round(value) % 10) + 10) % 10;
+      const { i, value, delta } = v || {};
+      if (!(i >= 0 && i <= 2)) break;
+      const raw = delta != null ? s.sci.plot.dials[i] + Number(delta) : Number(value);
+      s.sci.plot.dials[i] = ((Math.round(raw) % 10) + 10) % 10;
       const p = s.sci.plot, was = p.ready;
       p.ready = p.dials.every((d, j) => d === p.target[j]);
       if (p.ready && !was) addLog(s, 'Science: jump coordinates plotted');
@@ -275,9 +276,10 @@ export function step(s, dt) {
       const a = bearing(d, ship);
       ship.x = d.x + Math.cos(a) * (d.r + 15); ship.y = d.y + Math.sin(a) * (d.r + 15);
       if (s.t > ship.bumpAt) {
-        ship.bumpAt = s.t + 1; ship.v *= 0.3;
-        damageShip(s, 4 + Math.round(Math.abs(ship.v) / 6), d);
-        addLog(s, 'Collision with debris!');
+        // Only a real impact hurts; scraping along a rock at low speed just stops you.
+        const speed = Math.abs(ship.v);
+        ship.bumpAt = s.t + 1; ship.lastBump = s.t; ship.v *= 0.3;
+        if (speed > 12) { damageShip(s, Math.round(speed / 5), d); addLog(s, 'Collision with debris!'); }
       }
     }
   }

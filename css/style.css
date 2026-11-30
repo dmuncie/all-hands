@@ -55,6 +55,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: .02em; }
 .slot { border: 1px dashed var(--line); border-radius: 10px; padding: 12px; text-align: center; color: var(--dim); }
 .slot.on { border-style: solid; color: var(--ink); }
 .slot b { display: block; font-size: 18px; }
+.slot.auto { border-style: solid; border-color: var(--dim); color: var(--mute); }
 .slot[data-role=helm].on b { color: var(--helm); } .slot[data-role=tactical].on b { color: var(--tactical); }
 .slot[data-role=engineering].on b { color: var(--engineering); } .slot[data-role=science].on b { color: var(--science); }
 .lobby .primary { width: auto; padding: 16px 40px; }

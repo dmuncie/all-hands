@@ -2,6 +2,7 @@
 import { hostRoom, transportName } from './net.js';
 import { newGame, step, applyInput, snapshot, SYSTEMS, BEAM_RANGE } from './sim.js';
 import { fitCanvas, drawTactical, drawForward } from './draw.js';
+import { createAutopilot } from './autopilot.js';
 
 const ROLES = ['helm', 'tactical', 'engineering', 'science'];
 const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops' };
@@ -28,6 +29,8 @@ export function startHost(app) {
             <div class="big-code" id="big-code">····</div>
             <div class="join-url" id="join-url">Connecting…</div>
             <div class="slots" id="slots"></div>
+            <button class="secondary" id="auto" style="width:auto;margin:0 0 4px;padding:10px 16px">Autopilot for empty stations: ON</button>
+            <p class="small" style="margin:0 0 8px">Bots crew any station nobody picked. Players can join mid-game and take over.</p>
             <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
@@ -42,7 +45,8 @@ export function startHost(app) {
     </div>`;
 
   const $ = (id) => document.getElementById(id);
-  let game = newGame(), running = false, startedAt = 0;
+  let game = newGame(), running = false, startedAt = 0, autopilotOn = true, ap = createAutopilot();
+  const autoRoles = () => (autopilotOn && running ? ROLES.filter((r) => !holders[r]) : []);
   const clients = new Map(); // conn.id -> { conn, role, clientId, rtt, inCount, joinedAt, reconnects }
   const holders = {}; // role -> clientId
   const reconnects = {};
@@ -83,6 +87,7 @@ export function startHost(app) {
     try { cl.conn.close(); } catch (e) {}
     if (cl.role && holders[cl.role] === cl.clientId) {
       delete holders[cl.role];
+      ap.reset(cl.role); // autopilot picks the seat back up
       if (cl.role === 'helm') applyInput(game, 'helm', 'turn', 0); // never leave the ship spinning
       if (cl.role === 'science') applyInput(game, 'science', 'scan', null);
     }
@@ -101,6 +106,7 @@ export function startHost(app) {
     // Same device coming back: drop its stale connection.
     for (const [id, c] of clients) if (c !== cl && c.clientId === m.clientId) { clients.delete(id); try { c.conn.close(); } catch (e) {} }
     if (holder === m.clientId) reconnects[m.role] = (reconnects[m.role] || 0) + 1;
+    if (running && autopilotOn && !holders[m.role] && m.role === 'helm') applyInput(game, 'helm', 'turn', 0); // taking the wheel from the bot
     cl.role = m.role; cl.clientId = m.clientId; holders[m.role] = m.clientId;
     cl.conn.send({ t: 'welcome', role: m.role, code, running });
     renderSlots();
@@ -108,16 +114,18 @@ export function startHost(app) {
 
   function renderSlots() {
     const aboard = ROLES.filter((r) => holders[r]);
-    $('slots').innerHTML = ROLES.map((r) => `<div class="slot ${holders[r] ? 'on' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? 'Ready' : 'Open'}</div>`).join('');
+    $('slots').innerHTML = ROLES.map((r) => `<div class="slot ${holders[r] ? 'on' : ''} ${!holders[r] && autopilotOn ? 'auto' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? 'Ready' : autopilotOn ? 'Autopilot' : 'Open'}</div>`).join('');
     $('h-players').textContent = aboard.length;
     const open = ROLES.filter((r) => !holders[r]).map((r) => ROLE_NAMES[r]);
-    $('c-open').textContent = open.length ? `Open: ${open.join(', ')}` : 'All stations crewed';
-    $('corner').classList.toggle('alert', open.length > 0);
+    $('c-open').textContent = !open.length ? 'All stations crewed' : autopilotOn ? `Autopilot: ${open.join(', ')}. Scan to take over` : `Open: ${open.join(', ')}`;
+    $('corner').classList.toggle('alert', open.length > 0 && !autopilotOn);
+    $('auto').textContent = `Autopilot for empty stations: ${autopilotOn ? 'ON' : 'OFF'}`;
   }
   renderSlots();
 
+  $('auto').addEventListener('click', () => { autopilotOn = !autopilotOn; renderSlots(); });
   function launch(mode) {
-    game = newGame(mode); running = true; startedAt = performance.now();
+    game = newGame(mode); ap = createAutopilot(); running = true; startedAt = performance.now();
     $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
     broadcastAll({ t: 'start' });
   }
@@ -143,7 +151,10 @@ export function startHost(app) {
   let last = performance.now(), acc = 0;
   setInterval(() => {
     const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
-    while (acc >= TICK) { if (running) step(game, TICK); acc -= TICK; }
+    while (acc >= TICK) {
+      if (running) { ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
+      acc -= TICK;
+    }
   }, 1000 / 60);
 
   // ---- state broadcast

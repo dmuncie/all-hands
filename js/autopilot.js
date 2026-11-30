@@ -1,0 +1,194 @@
+// Autopilot: simple bots that crew empty stations.
+// They act only through applyInput, the same door human players use, so they
+// follow every rule. They react on a delay and miss sometimes on purpose, and
+// they call out what they do so a solo human still feels like part of a crew.
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, dist, bearing, angDiff, tell, addLog } from './sim.js';
+
+const ROLE_NAME = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science' };
+// Seconds between decisions per station: slow enough to feel human.
+const PACE = { helm: 0.25, tactical: 0.45, engineering: 0.6, science: 0.5 };
+
+export function createAutopilot() {
+  const mem = { next: {}, sent: {}, evaded: new Set(), told: new Set(), commsSeen: null, commsAt: 0 };
+
+  // Send an input only when it changes, so the bot doesn't spam the sim.
+  const set = (s, role, a, v) => {
+    const key = role + a, val = JSON.stringify(v);
+    if (mem.sent[key] === val) return;
+    mem.sent[key] = val;
+    applyInput(s, role, a, v);
+  };
+  const act = (s, role, a, v) => applyInput(s, role, a, v);
+  // Tell a human-crewed station something, once per key.
+  const say = (s, humans, to, key, text) => {
+    if (mem.told.has(key)) return;
+    mem.told.add(key);
+    if (humans.includes(to)) tell(s, to, text);
+    addLog(s, text);
+  };
+
+  // Forget what we last sent for a station, so a bot picking a seat back up re-sends everything.
+  const reset = (role) => { for (const k of Object.keys(mem.sent)) if (k.startsWith(role)) delete mem.sent[k]; mem.next[role] = 0; };
+
+  const tick = function (s, autoRoles, humans) {
+    if (s.over || !autoRoles.length) return;
+    for (const role of autoRoles) {
+      if ((mem.next[role] || 0) > s.t) continue;
+      mem.next[role] = s.t + PACE[role] * (0.8 + Math.random() * 0.4);
+      BOTS[role](s, { set, act, say: (to, key, text) => say(s, humans, to, key, text), mem, humans });
+    }
+  };
+  tick.reset = reset;
+  return tick;
+}
+
+// ------------------------------------------------------------- helpers
+const beat = (s) => (s.mission ? s.mission.beat : 'free');
+const hostiles = (s) => s.enemies.filter((e) => !e.dead && !e.hidden && !e.dormant && !e.fleeing && !e.passive)
+  .sort((a, b) => dist(s.ship, a) - dist(s.ship, b));
+const inCombat = (s) => hostiles(s).some((e) => dist(s.ship, e) < 1000);
+
+// Heading toward a goal, steering away from debris straight ahead.
+function steerTo(s, goal) {
+  const ship = s.ship;
+  let d = angDiff(ship.h, bearing(ship, goal));
+  for (const rock of s.debris) {
+    if (dist(ship, rock) < rock.r + 140 + ship.v * 1.5) {
+      const a = angDiff(ship.h, bearing(ship, rock));
+      if (Math.abs(a) < 0.9) { d = a > 0 ? -1 : 1; break; }
+    }
+  }
+  return Math.abs(d) < 0.08 ? 0 : d > 0 ? 1 : -1;
+}
+
+// ------------------------------------------------------------------ bots
+const BOTS = {
+  helm(s, { set, act, mem }) {
+    const ship = s.ship, b = beat(s);
+    // Dodge: watch enemy torpedoes about 1.3 seconds out; miss about 1 in 4 on purpose.
+    for (const p of s.torps) {
+      if (p.owner !== 'enemy' || mem.evaded.has(p.id)) continue;
+      if (dist(p, ship) < 170) {
+        mem.evaded.add(p.id);
+        if (Math.random() < 0.75 && s.t >= ship.evadeReadyAt && !s.dock.docked) act(s, 'helm', 'evade');
+      }
+    }
+    if (s.dock.docked) { set(s, 'helm', 'throttle', 0); set(s, 'helm', 'turn', 0); return; }
+    // Just hit a rock: ease off and swing away from it before trying again.
+    if (ship.lastBump && s.t - ship.lastBump < 1.5) {
+      const rock = s.debris.reduce((a, r) => (!a || dist(ship, r) < dist(ship, a) ? r : a), null);
+      if (rock) { const a = angDiff(ship.h, bearing(ship, rock)); set(s, 'helm', 'turn', a > 0 ? -1 : 1); set(s, 'helm', 'throttle', 0.15); return; }
+    }
+    if (s.mission && s.mission.jumpAllowed && s.sci.plot.ready && !ship.spoolUntil) act(s, 'helm', 'jump');
+
+    if (b === 'brief') { set(s, 'helm', 'throttle', 0.2); set(s, 'helm', 'turn', 0); return; }
+    if (b === 'escape') {
+      const big = s.enemies.find((e) => e.type === 'cruiser' && !e.dead);
+      const away = big ? { x: ship.x * 2 - big.x, y: ship.y * 2 - big.y } : { x: ship.x, y: ship.y - 500 };
+      set(s, 'helm', 'turn', steerTo(s, away)); set(s, 'helm', 'throttle', 0.85); return;
+    }
+    const foes = hostiles(s);
+    const target = foes.find((e) => e.id === s.tac.lock) || foes[0];
+    if (target && dist(ship, target) < 1100 && b !== 'rescue') {
+      const d = dist(ship, target);
+      set(s, 'helm', 'turn', steerTo(s, target));
+      set(s, 'helm', 'throttle', d > 420 ? 0.6 : 0.2);
+      return;
+    }
+    if (s.relay && (b === 'arrive' || b === 'rescue')) {
+      const d = dist(ship, s.relay) - s.relay.r;
+      if (b === 'rescue' && d < 50) { set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0); return; }
+      set(s, 'helm', 'turn', steerTo(s, s.relay));
+      set(s, 'helm', 'throttle', b === 'arrive' ? 0.45 : d > 250 ? 0.45 : 0.08);
+      return;
+    }
+    set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0.3);
+  },
+
+  tactical(s, { set, act, say }) {
+    const b = beat(s), foes = hostiles(s);
+    // Shields: down to dock, up the rest of the time.
+    const docking = b === 'rescue' && s.relay && dist(s.ship, s.relay) < 260;
+    if (docking && s.shields.up) { act(s, 'tactical', 'shields', false); say('helm', 'dock-shields', 'Tactical (autopilot): shields down for docking'); }
+    if (!docking && !s.dock.docked && !s.shields.up) act(s, 'tactical', 'shields', true);
+    if (b === 'escape' || !foes.length) return;
+
+    // While docked we can't turn, so the mine platform is the priority and torpedoes are the answer.
+    const plat = foes.find((e) => e.type === 'platform');
+    if ((s.dock.docked || s.dock.prog > 0) && plat && s.tac.lock !== plat.id && dist(s.ship, plat) <= LOCK_RANGE) {
+      act(s, 'tactical', 'lock', plat.id);
+      say('helm', 'plat', 'Tactical (autopilot): targeting the mine platform with torpedoes');
+    }
+    let target = foes.find((e) => e.id === s.tac.lock);
+    if (!target) {
+      const pick = foes.find((e) => dist(s.ship, e) <= LOCK_RANGE && e.type !== 'cruiser');
+      if (pick) act(s, 'tactical', 'lock', pick.id);
+      return;
+    }
+    if (target.scanned && s.tac.freq !== target.freq) act(s, 'tactical', 'freq', target.freq);
+    const d = dist(s.ship, target), arc = Math.abs(angDiff(s.ship.h, bearing(s.ship, target))) <= Math.PI / 4;
+    if (s.tac.lockProg >= 1 && s.tac.beamCharge >= 100 && d <= BEAM_RANGE && arc) act(s, 'tactical', 'fireBeam');
+    else if (s.tac.lockProg >= 1 && d <= BEAM_RANGE && !arc) say('helm', 'arc-' + Math.floor(s.t / 20), 'Tactical (autopilot): target is outside the firing arc, turn toward it');
+    s.tac.tubes.forEach((t, i) => {
+      if (t.state === 'empty' && s.tac.torps > 0) act(s, 'tactical', 'loadTube', i);
+      else if (t.state === 'loaded' && s.tac.lockProg >= 1 && d < 600 && (target.type === 'platform' || Math.random() < 0.3)) act(s, 'tactical', 'fireTube', i);
+    });
+  },
+
+  engineering(s, { act, say }) {
+    // Fires first, then the most damaged systems.
+    const fires = SYSTEMS.filter((k) => s.sys[k].fire);
+    const hurt = SYSTEMS.filter((k) => !s.sys[k].fire && s.sys[k].dmg > 15).sort((a, b) => s.sys[b].dmg - s.sys[a].dmg);
+    const want = [...fires, ...hurt].slice(0, 2);
+    [0, 1].forEach((i) => { if (s.teams[i] !== (want[i] || null)) act(s, 'engineering', 'team', { i, sys: want[i] || null }); });
+    fires.forEach((k) => say('tactical', 'fire-' + k + Math.floor(s.t / 30), `Engineering (autopilot): fire in ${k}, repair team on it`));
+
+    const hot = SYSTEMS.find((k) => s.sys[k].heat > 85);
+    if (hot && s.coolant.charges > 0) act(s, 'engineering', 'coolant', hot);
+
+    // Power plan: balanced, engines up when it's time to run, weapons up in a fight.
+    const b = beat(s);
+    const plan = b === 'escape' || (s.mission && s.mission.jumpAllowed && b !== 'brief')
+      ? { engines: 4, weapons: 2, shields: 3, sensors: 3 }
+      : inCombat(s) ? { engines: 3, weapons: 4, shields: 3, sensors: 2 }
+      : { engines: 3, weapons: 3, shields: 3, sensors: 3 };
+    if (b === 'brief') plan.engines = 3;
+    // One step at a time, like a person tapping: free power first, then spend it.
+    const over = SYSTEMS.find((k) => s.power[k] > plan[k]);
+    if (over) { act(s, 'engineering', 'power', { sys: over, delta: -1 }); return; }
+    const under = SYSTEMS.find((k) => s.power[k] < Math.min(plan[k], 4));
+    if (under) act(s, 'engineering', 'power', { sys: under, delta: 1 });
+  },
+
+  science(s, { set, act, say, mem, humans }) {
+    const b = beat(s), ship = s.ship;
+    // Hails: acknowledge orders; on a surrender, give the humans 12 seconds to decide, then accept.
+    if (s.comms) {
+      if (mem.commsSeen !== s.comms.id) { mem.commsSeen = s.comms.id; mem.commsAt = s.t; }
+      if (s.comms.id === 'brief') { if (s.t - mem.commsAt > 3) act(s, 'science', 'comms', 'ack'); }
+      else if (s.comms.id === 'surrender') {
+        say('tactical', 'surrender', 'Science (autopilot): they want to surrender. Accepting in 12 seconds unless someone objects');
+        if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', 'accept');
+      }
+    }
+    // Torpedo callouts for a human Helm.
+    for (const p of s.torps) {
+      if (p.owner === 'enemy' && dist(p, ship) < 400) say('helm', 'torp-' + p.id, `Science (autopilot): torpedo incoming, ${Math.max(1, Math.round(dist(p, ship) / 130))} seconds!`);
+    }
+    // Scanning: the relay while approaching it, otherwise the nearest unscanned enemy.
+    const range = sensorRange(s);
+    let scan = null;
+    if (s.relay && !s.relay.scanned && b === 'arrive' && dist(ship, s.relay) <= range) scan = 'RELAY';
+    if (!scan) { const e = hostiles(s).find((x) => !x.scanned && dist(ship, x) <= range); if (e) scan = e.id; }
+    set(s, 'science', 'scan', scan);
+    for (const e of s.enemies) if (e.scanned && !e.dead) say('tactical', 'freq-' + e.id, `Science (autopilot): ${e.name} is on frequency ${e.freq}`);
+    // Jump plot: turn one dial one click per decision, like a person would.
+    const p = s.sci.plot, readable = eff(s, 'sensors') >= 2 && s.t >= s.sci.scrambleUntil;
+    if (s.mission && s.mission.jumpAllowed && !p.ready && readable) {
+      const i = p.dials.findIndex((d, j) => d !== p.target[j]);
+      if (i >= 0) { const diff = (p.target[i] - p.dials[i] + 10) % 10; act(s, 'science', 'dial', { i, value: p.dials[i] + (diff <= 5 ? 1 : -1) }); }
+    }
+    if (p.ready) say('helm', 'plot-' + Math.floor(s.t / 60) + s.mission?.beat, 'Science (autopilot): jump coordinates ready');
+    if (s.sci.screen !== 'tactical' && !humans.includes('science')) set(s, 'science', 'screen', 'tactical');
+  },
+};

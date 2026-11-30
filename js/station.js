@@ -170,8 +170,16 @@ const BUILD = {
     const $ = (id) => body.querySelector('#' + id);
     hold($('left'), () => send('turn', -1), () => send('turn', 0));
     hold($('right'), () => send('turn', 1), () => send('turn', 0));
-    let thrTimer = null;
-    $('throttle').addEventListener('input', (e) => { $('thr').textContent = e.target.value; clearTimeout(thrTimer); thrTimer = setTimeout(() => send('throttle', e.target.value / 100), 40); });
+    // The player's finger always wins: while they touch the slider (and briefly after),
+    // incoming updates don't move it, and we send the value they actually chose.
+    let thrTimer = null, thrTouchedAt = 0, thrHeld = false;
+    const thr = $('throttle');
+    thr.addEventListener('pointerdown', () => { thrHeld = true; thrTouchedAt = performance.now(); });
+    window.addEventListener('pointerup', () => { if (thrHeld) { thrHeld = false; thrTouchedAt = performance.now(); } });
+    thr.addEventListener('input', (e) => {
+      const v = Number(e.target.value); thrTouchedAt = performance.now();
+      $('thr').textContent = v; clearTimeout(thrTimer); thrTimer = setTimeout(() => send('throttle', v / 100), 40);
+    });
     $('evade').addEventListener('click', () => send('evade'));
     $('jump').addEventListener('click', () => send('jump'));
     const cv = $('radar');
@@ -186,7 +194,7 @@ const BUILD = {
         $('evade').textContent = s.ship.evading ? 'EVADING' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
         $('evade').disabled = s.ship.evadeIn > 0 && !s.ship.evading;
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
-        if (document.activeElement !== $('throttle')) { $('throttle').value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
+        if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
       draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 650, blipsOnly: true, torpRange: 260, grid: true }); },
     };
@@ -292,7 +300,7 @@ const BUILD = {
     let last = null, scanning = null, lastIncoming = 0;
     // React on touch-down: a tap still counts even if the page shifts before the finger lifts.
     body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('pointerdown', () => send('screen', b.dataset.screen)));
-    body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { if (last) { const i = Number(b.dataset.dial); send('dial', { i, value: last.sci.plot.dials[i] + Number(b.dataset.d) }); } }));
+    body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => send('dial', { i: Number(b.dataset.dial), delta: Number(b.dataset.d) })));
     // Contacts re-render each update, so scan holding is tracked on the container.
     const list = $('contacts');
     list.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-scan]'); if (!b) return; e.preventDefault(); scanning = b.dataset.scan; send('scan', scanning); });
