@@ -38,6 +38,10 @@ function clientId() {
 export function startStation(app, code, role, onExit) {
   const info = ROLE_INFO[role];
   const myId = clientId();
+  // Every station fits exactly one screen: no scrolling, because a tap during a scroll is lost on iPhones.
+  const fitHeight = () => document.documentElement.style.setProperty('--vh', window.innerHeight + 'px');
+  fitHeight(); window.addEventListener('resize', fitHeight); window.addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
+  document.body.classList.add('in-station');
   // Remember the seat so a player who closed the tab can rejoin in one tap.
   try { localStorage.setItem('ah-last', JSON.stringify({ room: code.toUpperCase(), role, at: Date.now() })); } catch (e) {}
   let link = null, welcomed = false, ui = null, prev = null, cur = null, recvAt = 0, retry = 0, pingTimer = null, exited = false;
@@ -168,13 +172,12 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const BUILD = {
   helm(body, send) {
     body.innerHTML = `
-      <div class="panel"><canvas class="radar" id="radar"></canvas>
-        <div class="kv" style="margin-top:8px"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div>
+      <div class="panel grow col"><canvas class="radar fill" id="radar"></canvas>
+        <div class="kv"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div>
         <div class="dockline" id="dockline"></div></div>
       <div class="grid2"><button class="btn role big" id="left">◀ Port</button><button class="btn role big" id="right">Starboard ▶</button></div>
-      <div class="panel"><h3>Throttle <b id="thr">30</b>%</h3><input type="range" class="slider" id="throttle" min="0" max="100" value="30"></div>
-      <div class="grid2"><button class="btn big" id="evade">Evasive</button><button class="btn big" id="jump">Jump</button></div>
-      <p class="small">You see contacts as blips only. Torpedoes show up just 2 seconds out, so listen for Science.</p>`;
+      <div class="panel tight"><h3>Throttle <b id="thr">30</b>%</h3><input type="range" class="slider" id="throttle" min="0" max="100" value="30"></div>
+      <div class="grid2"><button class="btn big" id="evade">Evasive</button><button class="btn big" id="jump">Jump</button></div>`;
     const $ = (id) => body.querySelector('#' + id);
     hold($('left'), () => send('turn', -1), () => send('turn', 0));
     hold($('right'), () => send('turn', 1), () => send('turn', 0));
@@ -204,17 +207,17 @@ const BUILD = {
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
         if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (W / 2) / 650, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (Math.min(W, H) / 2) / 520, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
     };
   },
 
   tactical(body, send) {
     body.innerHTML = `
-      <div class="panel"><h3>Beam frequency</h3><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div></div>
-      <div class="panel"><button class="btn role big" id="beam" style="width:100%">Fire beams</button><div class="bar" style="margin-top:8px"><i id="charge"></i></div></div>
-      <div class="panel"><h3>Torpedoes <b id="torps">0</b> left in the magazine</h3><div class="grid2" id="tubes"></div></div>
-      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>
-      <div class="panel"><h3>Contacts</h3><div id="contacts" class="list-fixed"></div></div>`;
+      <div class="panel grow col"><h3>Contacts</h3><div id="contacts" class="list-grow"></div></div>
+      <div class="panel tight"><h3>Beams. Frequency</h3><div class="beamrow"><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div>
+        <button class="btn role" id="beam">Fire beams</button></div><div class="bar" style="margin-top:6px"><i id="charge"></i></div></div>
+      <div class="panel tight"><h3>Torpedoes: <b id="torps">0</b> in the magazine</h3><div class="grid2" id="tubes"></div></div>
+      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>`;
     const $ = (id) => body.querySelector('#' + id);
     for (const b of body.querySelectorAll('[data-freq]')) b.addEventListener('click', () => send('freq', b.dataset.freq));
     $('beam').addEventListener('click', () => send('fireBeam'));
@@ -250,16 +253,13 @@ const BUILD = {
 
   engineering(body, send) {
     body.innerHTML = `
-      <div class="panel"><div class="kv"><span>Spare power <b id="spare">0</b></span><span>Coolant <b id="cool">3</b></span><span>Hull <b id="hull">100</b></span></div>
-        <div class="kv"><span>Shields <b id="sh">70 / 70</b></span><span class="small" id="coolnext"></span></div></div>
-      <div class="panel" id="systems">${SYSTEMS.map((k) => `
+      <div class="panel tight"><div class="kv"><span>Spare <b id="spare">0</b></span><span>Coolant <b id="cool">3</b> <span class="small" id="coolnext"></span></span><span>Hull <b id="hull">100</b></span><span>Shields <b id="sh">70/70</b></span></div></div>
+      <div class="panel grow col" id="systems">${SYSTEMS.map((k) => `
         <div class="sysrow" data-sys="${k}">
-          <div class="top"><span class="name">${k}</span><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
-          <div class="meta"><div>Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div>Health <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div></div>
-          <div class="small" data-status></div>
-          <div class="acts"><button class="btn" data-team="0">Team 1</button><button class="btn" data-team="1">Team 2</button><button class="btn" data-cool>Coolant</button></div>
-        </div>`).join('')}</div>
-      <p class="small">You can't see outside the ship. Ask the crew what's coming before you move power.</p>`;
+          <div class="top"><div class="nm"><span class="name">${k}</span><span class="st" data-status></span></div><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
+          <div class="bot"><div class="mini">Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div class="mini">Health <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
+            <button class="btn sm" data-team="0">T1</button><button class="btn sm" data-team="1">T2</button><button class="btn sm" data-cool>Cool</button></div>
+        </div>`).join('')}</div>`;
     const $ = (id) => body.querySelector('#' + id);
     let last = null;
     $('systems').addEventListener('click', (e) => {
@@ -275,18 +275,18 @@ const BUILD = {
         last = s;
         const used = SYSTEMS.reduce((n, k) => n + s.power[k], 0);
         $('spare').textContent = 12 - used; $('cool').textContent = s.coolant.charges + '/3';
-        $('coolnext').textContent = s.coolant.next ? `next coolant in ${s.coolant.next}s` : '';
-        $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front} / ${s.shields.aft}` : 'DOWN';
+        $('coolnext').textContent = s.coolant.next ? `+1 in ${s.coolant.next}s` : '';
+        $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front}/${s.shields.aft}` : 'DOWN';
         for (const row of body.querySelectorAll('[data-sys]')) {
           const k = row.dataset.sys, y = s.sys[k];
           row.querySelectorAll('[data-pip]').forEach((p, i) => { p.className = (i < s.power[k] ? 'on ' : '') + (i >= 4 ? 'oc ' : '') + (i >= y.max ? 'x' : ''); });
           row.querySelector('[data-heat]').style.width = y.heat + '%'; row.querySelector('[data-heatv]').textContent = y.heat + '%';
           row.querySelector('[data-hp]').style.width = (100 - y.dmg) + '%'; row.querySelector('[data-hpv]').textContent = (100 - y.dmg) + '%';
           const st = [];
-          if (y.fire) st.push(`<span class="fire">FIRE</span>${y.fireProg ? ` (out in ${Math.ceil((1 - y.fireProg) * 8)}s)` : ''}`);
-          if (y.off) st.push(`<span class="offline">OFFLINE ${Math.ceil(y.off)}s</span>`);
-          if (y.heat >= 75 && !y.off) st.push('<span class="offline">Overheating</span>');
-          row.querySelector('[data-status]').innerHTML = st.join(' · ');
+          if (y.fire) st.push(`<span class="fire">FIRE</span>${y.fireProg ? ` ${Math.ceil((1 - y.fireProg) * 8)}s` : ''}`);
+          if (y.off) st.push(`<span class="offline">OFF ${Math.ceil(y.off)}s</span>`);
+          if (y.heat >= 75 && !y.off) st.push('<span class="offline">HOT</span>');
+          setHTML(row.querySelector('[data-status]'), st.join(' '));
           row.querySelectorAll('[data-team]').forEach((b) => b.classList.toggle('on', s.teams[Number(b.dataset.team)] === k));
         }
       },
@@ -295,17 +295,26 @@ const BUILD = {
 
   science(body, send) {
     body.innerHTML = `
-      <div class="panel"><canvas class="radar wide" id="lr"></canvas></div>
+      <div class="panel grow col"><canvas class="radar fill" id="lr"></canvas></div>
       <div class="warnbar" id="warn">No incoming fire</div>
-      <div class="panel comms" id="comms"><h3><span id="c-from">Comms</span> <b id="c-left" class="c-left"></b></h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
-      <div class="panel"><h3>Main screen</h3><div class="grid3">
-        <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
-      <div class="panel"><h3>Jump plot. Match the sensor readings: <b id="reading"></b></h3>
-        <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
-        <p class="small" id="plotted"></p></div>
-      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts" class="list-fixed"></div></div>`;
+      <div class="tabs" id="tabs"><button class="tab on" data-tab="contacts">Scan</button><button class="tab" data-tab="comms">Comms</button><button class="tab" data-tab="jump">Jump</button><button class="tab" data-tab="screen">Screen</button></div>
+      <div class="panel tabpanel">
+        <div class="pane" data-pane="contacts"><h3>Contacts. Hold Scan</h3><div id="contacts" class="list-grow"></div></div>
+        <div class="pane comms hidden" data-pane="comms" id="comms"><h3><span id="c-from">Comms</span> <b id="c-left" class="c-left"></b></h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
+        <div class="pane hidden" data-pane="jump"><h3>Match the sensor readings: <b id="reading"></b></h3>
+          <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
+          <p class="small" id="plotted"></p></div>
+        <div class="pane hidden" data-pane="screen"><h3>What the main screen shows</h3><div class="grid3">
+          <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
+      </div>`;
     const $ = (id) => body.querySelector('#' + id);
     let last = null, scanning = null, lastIncoming = 0;
+    // Tabs switch only when the player taps one. A tab lights up when it needs attention.
+    const showTab = (name) => {
+      body.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+      body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
+    };
+    body.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('pointerdown', () => showTab(t.dataset.tab)));
     // React on touch-down: a tap still counts even if the page shifts before the finger lifts.
     body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('pointerdown', () => send('screen', b.dataset.screen)));
     body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => send('dial', { i: Number(b.dataset.dial), delta: Number(b.dataset.d) })));
@@ -324,6 +333,10 @@ const BUILD = {
         // Live hail, or the outcome of the last one for 20 seconds, or nothing.
         const c = s.comms, done = !c && s.lastComms, key = c ? c.id + c.text : done ? 'done' + done.text : '';
         $('c-left').textContent = c && c.left != null ? `answer in ${c.left}s` : '';
+        const flag = (name, on) => body.querySelector(`[data-tab="${name}"]`).classList.toggle('alert', !!on);
+        flag('comms', c);
+        flag('jump', s.mission && s.mission.jumpAllowed && !s.sci.plot.ready);
+        flag('contacts', (s.relay && !s.relay.scanned && range(s, s.relay) <= s.sci.range) || s.enemies.some((e) => !e.scanned && range(s, e) <= s.sci.range));
         if (key !== commsKey) { // only rebuild when the hail changes, so buttons don't flicker under a finger
           commsKey = key;
           $('comms').classList.toggle('hot', !!c);
@@ -361,7 +374,7 @@ const BUILD = {
         p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', !!p.target && d === p.target[i]); });
         $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : (p.why || '');
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (W / 2) / 1300, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, compact: true, scale: (Math.min(W, H) / 2) / 720, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
     };
   },
 };

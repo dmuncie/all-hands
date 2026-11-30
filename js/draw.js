@@ -58,6 +58,14 @@ export function drawTactical(ctx, W, H, v, opt) {
   const P = (o) => [cx + (o.x - ship.x) * sc, cy + (o.y - ship.y) * sc];
   ctx.clearRect(0, 0, W, H);
   stars(ctx, W, H, ship.x * sc, ship.y * sc, sc, 1);
+  // Place text labels so they don't sit on top of each other: slide down until there's room.
+  const placed = [];
+  const label = (text, x, y, color, font = '13px Chakra Petch, sans-serif') => {
+    ctx.font = font; const w = ctx.measureText(text).width, h = 14;
+    let yy = y;
+    for (let i = 0; i < 6 && placed.some((r) => x < r.x + r.w && x + w > r.x && yy - h < r.y && yy > r.y - r.h); i++) yy += h + 1;
+    placed.push({ x, y: yy, w, h }); ctx.fillStyle = color; ctx.fillText(text, x, yy);
+  };
 
   if (opt.grid) {
     ctx.strokeStyle = 'rgba(92,200,255,0.07)'; ctx.lineWidth = 1;
@@ -106,8 +114,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x - r * 1.6, y); ctx.lineTo(x + r * 1.6, y); ctx.moveTo(x, y - r * 1.6); ctx.lineTo(x, y + r * 1.6); ctx.stroke(); ctx.lineWidth = 1;
     if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.fillStyle = '#cfe8ff'; ctx.font = '13px Chakra Petch, sans-serif';
-    ctx.fillText(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4);
+    label(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4, '#cfe8ff');
   }
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
@@ -115,9 +122,8 @@ export function drawTactical(ctx, W, H, v, opt) {
     enemyShape(ctx, x, y, e, sc);
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
-      ctx.fillStyle = '#e6edf7'; ctx.font = '13px Chakra Petch, sans-serif';
-      ctx.fillText(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 16, y - 10);
-      ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + 16, y + 6);
+      label(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 16, y - 10, '#e6edf7');
+      if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + 16, y + 6); }
     }
   }
   shipShape(ctx, cx, cy, ship.h, 16, '#5cc8ff', true);

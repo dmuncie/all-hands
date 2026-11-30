@@ -460,7 +460,7 @@ export function snapshot(s) {
     dock: { prog: r1(s.dock.prog), docked: s.dock.docked, transfer: r1(s.dock.transfer), allowed: !!(m && m.dockAllowed), dist: s.relay ? r0(dist(ship, s.relay) - s.relay.r) : null },
     comms: s.comms && { ...s.comms, left: s.comms.expires ? Math.max(0, Math.ceil(s.comms.expires - s.t)) : null },
     lastComms: !s.comms && s.lastComms && s.t < s.lastComms.until ? { from: s.lastComms.from, text: s.lastComms.text } : null,
-    mission: m && { title: m.title, beat: m.beat, objective: m.objective, flash: m.flash },
+    mission: m && { title: m.title, beat: m.beat, objective: m.objective, flash: m.flash, jumpAllowed: !!m.jumpAllowed },
     log: s.log,
     stats: s.stats,
   };
