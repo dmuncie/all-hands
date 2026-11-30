@@ -37,6 +37,18 @@ function shipShape(ctx, x, y, h, size, color, glow) {
   ctx.restore();
 }
 
+function enemyShape(ctx, x, y, e, sc) {
+  const col = e.passive ? '#c9d4e3' : '#ff6b6b';
+  if (e.type === 'platform') {
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12); }
+    ctx.closePath(); ctx.stroke(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore(); ctx.lineWidth = 1;
+    return;
+  }
+  const size = e.type === 'cruiser' ? 26 : e.type === 'interceptor' ? 10 : 13;
+  shipShape(ctx, x, y, e.h, size, col, !e.passive);
+}
+
 // view: snapshot-like object with ship, enemies, torps, fx (world coordinates)
 // opt: { scale, labels, torpRange, ranges:[{r,color,label}], arc, blipsOnly, grid }
 export function drawTactical(ctx, W, H, v, opt) {
@@ -61,6 +73,9 @@ export function drawTactical(ctx, W, H, v, opt) {
     if (f.k === 'beam') {
       ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 3; ctx.shadowColor = '#ff6b6b'; ctx.shadowBlur = 12;
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
+    } else if (f.k === 'ebeam') {
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3; ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
     } else if (f.k === 'boom') {
       const [x, y] = P(f); ctx.fillStyle = 'rgba(255,179,71,0.55)'; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill();
     }
@@ -74,14 +89,32 @@ export function drawTactical(ctx, W, H, v, opt) {
       ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(eta.toFixed(0) + 's', x + 7, y - 6);
     }
   }
+  // debris and the relay: everyone sees these, Helm needs them most
+  ctx.fillStyle = '#3a4558'; ctx.strokeStyle = '#56637a';
+  for (const d of v.debris || []) {
+    const [x, y] = P(d), r = Math.max(3, d.r * sc);
+    if (x < -r || y < -r || x > W + r || y > H + r) continue;
+    ctx.beginPath();
+    for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2, rr = r * (0.75 + 0.25 * Math.sin(k * 2.3 + d.r)); ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  if (v.relay) {
+    const [x, y] = P(v.relay), r = Math.max(8, v.relay.r * sc);
+    ctx.strokeStyle = '#9fd8ff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - r * 1.6, y); ctx.lineTo(x + r * 1.6, y); ctx.moveTo(x, y - r * 1.6); ctx.lineTo(x, y + r * 1.6); ctx.stroke(); ctx.lineWidth = 1;
+    if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle = '#cfe8ff'; ctx.font = '13px Chakra Petch, sans-serif';
+    ctx.fillText(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4);
+  }
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
-    if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); continue; }
-    shipShape(ctx, x, y, e.h, 13, '#ff6b6b', true);
+    if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
+    enemyShape(ctx, x, y, e, sc);
     if (opt.labels) {
       ctx.fillStyle = '#e6edf7'; ctx.font = '13px Chakra Petch, sans-serif';
-      ctx.fillText(e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 14, y - 10);
-      ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + 14, y + 6);
+      ctx.fillText(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 16, y - 10);
+      ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + 16, y + 6);
     }
   }
   shipShape(ctx, cx, cy, ship.h, 16, '#5cc8ff', true);

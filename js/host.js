@@ -28,11 +28,14 @@ export function startHost(app) {
             <div class="big-code" id="big-code">····</div>
             <div class="join-url" id="join-url">Connecting…</div>
             <div class="slots" id="slots"></div>
-            <button class="primary" id="launch">Launch</button>
+            <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
         </div></div>
-        <div class="over hidden" id="over"><div><h2>SHIP DESTROYED</h2><p id="over-stats"></p><button class="primary" id="restart">New game</button></div></div>
+        <div class="objective hidden" id="objective"><span class="small" id="obj-title"></span><div id="obj-text"></div></div>
+        <div class="flash hidden" id="flash"></div>
+        <div class="tv-comms hidden" id="tv-comms"><div class="small" id="tvc-from"></div><div id="tvc-text"></div><div class="small" style="margin-top:6px">Science/Ops: answer the hail</div></div>
+        <div class="over hidden" id="over"><div class="over-card"><h2 id="over-title">SHIP DESTROYED</h2><table class="over-stats" id="over-stats"></table><button class="primary" id="restart">Back to lobby</button></div></div>
         <div class="debug hidden" id="debug"></div>
         <div class="corner hidden" id="corner"><div class="qr-sm" id="qr-sm"></div><div><div class="small">Join or rejoin</div><b id="c-code"></b><div id="c-open" class="small"></div></div></div>
       </div>
@@ -113,8 +116,18 @@ export function startHost(app) {
   }
   renderSlots();
 
-  $('launch').addEventListener('click', () => { running = true; startedAt = performance.now(); $('lobby').classList.add('hidden'); $('corner').classList.remove('hidden'); broadcastAll({ t: 'start' }); });
-  $('restart').addEventListener('click', () => { game = newGame(); $('over').classList.add('hidden'); broadcastAll({ t: 'start' }); });
+  function launch(mode) {
+    game = newGame(mode); running = true; startedAt = performance.now();
+    $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
+    broadcastAll({ t: 'start' });
+  }
+  $('launch').addEventListener('click', () => launch('mission1'));
+  $('free').addEventListener('click', () => launch('free'));
+  $('restart').addEventListener('click', () => {
+    running = false; game = newGame('free');
+    $('over').classList.add('hidden'); $('corner').classList.add('hidden'); $('lobby').classList.remove('hidden');
+    broadcastAll({ t: 'lobby' });
+  });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'd' || e.key === 'D') $('debug').classList.toggle('hidden');
     if (e.key === 'l' || e.key === 'L') $('lobby').classList.toggle('hidden'); // show the code again mid-game
@@ -173,9 +186,21 @@ export function startHost(app) {
     $('host').classList.toggle('redalert', v.alert === 'red');
     $('h-time').textContent = fmt(running ? (performance.now() - startedAt) / 1000 : 0);
     $('log').innerHTML = v.log.slice(-5).map((l) => `<div>${escapeHtml(l.text)}</div>`).join('');
+    // objective, banner, hail
+    const m = v.mission;
+    $('objective').classList.toggle('hidden', !m || !running || !!game.over);
+    if (m) { $('obj-title').textContent = `Mission 1: ${m.title}`; $('obj-text').textContent = m.objective; }
+    $('flash').classList.toggle('hidden', !(m && m.flash) || !!game.over); if (m && m.flash) $('flash').textContent = m.flash;
+    $('tv-comms').classList.toggle('hidden', !v.comms);
+    if (v.comms) { $('tvc-from').textContent = `Incoming hail: ${v.comms.from}`; $('tvc-text').textContent = v.comms.text; }
     if (game.over && $('over').classList.contains('hidden')) {
-      $('over').classList.remove('hidden');
-      $('over-stats').textContent = `Survived ${fmt(game.over.at)} · ${game.stats.kills} raiders destroyed · ${game.stats.dodged} torpedoes dodged · ${game.stats.fires} fires`;
+      const won = game.over.result === 'won', st = game.stats;
+      $('over').classList.remove('hidden'); $('over').classList.toggle('won', won);
+      $('over-title').textContent = won ? 'MISSION COMPLETE' : 'SHIP DESTROYED';
+      const rows = [['Time', fmt(game.over.at)], ['Hull remaining', Math.round(game.hull) + '%']];
+      if (game.mode === 'mission1') rows.push(['Survivors saved', `${st.survivors} of 12`], ['Corsair surrender', st.surrendered == null ? 'Never offered' : st.surrendered ? 'Accepted' : 'Refused']);
+      rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
+      $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
     }
     requestAnimationFrame(frame);
   }

@@ -1,0 +1,173 @@
+// Mission 1: "Silent Relay". Beats follow the Station Design Spec v0.1.
+// brief -> arrive -> ambush -> surrender (optional) -> rescue -> escape -> won
+import { spawnEnemy, addLog, startFire, newPlot, dist, rand } from './sim.js';
+
+const RELAY = { x: 0, y: -1500 };
+
+function setBeat(s, beat, objective) {
+  const m = s.mission;
+  m.beat = beat; m.beatAt = s.t; m.objective = objective;
+}
+function flash(s, text, secs = 4) { s.mission.flash = text; s.mission.flashUntil = s.t + secs; }
+
+export function missionStart(s) {
+  s.mission = { title: 'Silent Relay', beat: 'brief', beatAt: 0, objective: '', flash: null, flashUntil: 0, jumpAllowed: true, dockAllowed: false, warned: false, offered: false };
+  setBeat(s, 'brief', 'Science: plot the jump to Kessa Relay. Engineering: Engines 3+. Helm: jump.');
+  flash(s, 'MISSION 1: SILENT RELAY', 5);
+  s.comms = {
+    id: 'brief', from: 'Fleet Command',
+    text: 'Kessa Relay went silent 40 minutes ago. Its last message mentioned Corsair raiders. Find out what happened and bring back any survivors.',
+    options: [{ id: 'ack', label: 'Acknowledged. On our way' }],
+  };
+  addLog(s, 'Incoming hail from Fleet Command');
+}
+
+export function missionOnComms(s, c, choice) {
+  const m = s.mission; if (!m) return;
+  if (c.id === 'brief') { addLog(s, 'Science: orders acknowledged'); return; }
+  if (c.id === 'surrender') {
+    const e = s.enemies.find((x) => x.id === c.enemy && !x.dead);
+    if (choice === 'accept') {
+      s.stats.surrendered = true; m.warned = true;
+      if (e) { e.fleeing = true; e.passive = true; }
+      addLog(s, "Corsair: \"A Dreadnought tracked us here. When it shows up, run.\"");
+    } else {
+      s.stats.surrendered = false;
+      if (e) e.passive = false;
+      addLog(s, 'Corsair: "Then we go down fighting!"');
+    }
+    setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Corsairs.');
+  }
+}
+
+export function missionOnJump(s) {
+  const m = s.mission;
+  if (m.beat === 'brief') return arrive(s);
+  if (m.beat === 'escape') {
+    s.over = { result: 'won', at: s.t };
+    addLog(s, `Jump complete. ${s.stats.survivors} survivors safe.`);
+    flash(s, 'MISSION COMPLETE', 10);
+  }
+}
+
+function arrive(s) {
+  const m = s.mission, ship = s.ship;
+  ship.x = 0; ship.y = 0; ship.h = -Math.PI / 2; ship.v = 20;
+  s.comms = null;
+  s.relay = { ...RELAY, r: 45, name: 'Kessa Relay', scanned: false, scanProg: 0, lifeSigns: 12 };
+  // A debris field between the arrival point and the relay, with gaps wide enough to fly through.
+  s.debris = [];
+  let tries = 0;
+  while (s.debris.length < 26 && tries++ < 2000) {
+    const d = { id: 'D' + s.debris.length, x: Math.round(rand(-650, 650)), y: Math.round(rand(-1300, -320)), r: Math.round(rand(22, 58)) };
+    if (Math.hypot(d.x - ship.x, d.y - ship.y) < 300) continue;
+    if (Math.hypot(d.x - RELAY.x, d.y - RELAY.y) < 260) continue;
+    if (s.debris.some((o) => Math.hypot(o.x - d.x, o.y - d.y) < o.r + d.r + 110)) continue;
+    s.debris.push(d);
+  }
+  // Ambushers hide in the debris near the relay; a mine platform waits behind it.
+  m.ambushers = [
+    spawnEnemy(s, 'raider', { x: -380, y: -1250, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'raider', { x: -120, y: -1820, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'interceptor', { x: 420, y: -1180, dormant: true, hidden: true }).id,
+  ];
+  m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, hidden: true }).id;
+  m.jumpAllowed = false;
+  setBeat(s, 'arrive', 'Reach Kessa Relay through the debris. Science: scan the relay for survivors.');
+  flash(s, 'ARRIVED: KESSA RELAY');
+  addLog(s, 'Jump complete. Debris field ahead. The relay is not answering hails');
+}
+
+export function missionStep(s, dt) {
+  const m = s.mission, since = s.t - m.beatAt;
+  if (m.flash && s.t > m.flashUntil) m.flash = null;
+  const byId = (id) => s.enemies.find((e) => e.id === id);
+  const ambushers = (m.ambushers || []).map(byId).filter(Boolean);
+  const active = ambushers.filter((e) => !e.dead && !e.fleeing);
+
+  switch (m.beat) {
+    case 'arrive': {
+      const spotted = ambushers.some((e) => !e.hidden);
+      if (s.relay.scanned || dist(s.ship, s.relay) < 700 || (spotted && since > 4) || since > 240 || ambushers.some((e) => !e.dormant)) {
+        for (const e of ambushers) { e.dormant = false; e.hidden = false; e.fireAt = s.t + rand(3, 6); }
+        setBeat(s, 'ambush', 'Survive the ambush. Take out or drive off the Corsairs.');
+        m.ambushAt = s.t;
+        flash(s, 'AMBUSH!');
+        addLog(s, 'Corsairs coming out of the debris! It was a trap!');
+      }
+      break;
+    }
+    case 'ambush': {
+      // The spec's scripted fire: if nothing has burned yet, a conduit ruptures 25 seconds in.
+      if (!m.scriptedFire && s.t - m.ambushAt > 25) { m.scriptedFire = true; if (!s.stats.fires) { startFire(s, 'weapons'); addLog(s, 'Power conduit ruptured in Weapons!'); } }
+      if (!m.offered && active.length) {
+        const hurt = active.find((e) => e.hull <= e.maxHull * 0.4);
+        if (hurt) {
+          m.offered = true; hurt.passive = true;
+          s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, text: "We yield! Let us go and I'll tell you what's coming for you.",
+            options: [{ id: 'accept', label: 'Accept: let them go' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
+          setBeat(s, 'surrender', 'A Corsair is surrendering. Captain decides. Science answers the hail.');
+          flash(s, 'INCOMING HAIL');
+          addLog(s, `${hurt.name} is hailing us. They want to surrender`);
+          break;
+        }
+      }
+      if (!active.length) startRescue(s);
+      break;
+    }
+    case 'surrender': {
+      const pending = s.comms && s.comms.id === 'surrender' ? s.comms : null;
+      if (pending && !byId(pending.enemy) || (pending && byId(pending.enemy).dead)) {
+        s.comms = null; s.stats.surrendered = false;
+        addLog(s, 'The surrendering Corsair was destroyed before we answered');
+        setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Corsairs.');
+        break;
+      }
+      if (s.comms && s.comms.id === 'surrender' && s.t > s.comms.expires) {
+        const c = s.comms; s.comms = null;
+        addLog(s, 'No answer. The Corsair opens fire again!');
+        missionOnComms(s, c, 'refuse');
+      }
+      if (!active.length) { s.comms = null; startRescue(s); }
+      break;
+    }
+    case 'rescue': {
+      const plat = byId(m.platform);
+      if (!m.platformAwake && (s.dock.prog > 0 || s.dock.docked)) {
+        m.platformAwake = true;
+        if (plat && !plat.dead) { plat.dormant = false; plat.hidden = false; plat.fireAt = s.t + 4; addLog(s, 'Mine platform activated behind the relay!'); flash(s, 'MINE PLATFORM ACTIVE'); }
+      }
+      if (s.dock.docked) {
+        s.dock.transfer = Math.min(1, s.dock.transfer + dt / 45);
+        m.objective = `Hold position. Transferring survivors: ${Math.round(s.dock.transfer * 100)}%`;
+        if (s.dock.transfer >= 1) {
+          s.stats.survivors = s.relay.lifeSigns;
+          s.dock.docked = false; s.dock.prog = 0;
+          addLog(s, `All ${s.relay.lifeSigns} survivors aboard. Undocking`);
+          startEscape(s);
+        }
+      } else if (s.dock.transfer > 0) m.objective = `Dock again to finish the transfer (${Math.round(s.dock.transfer * 100)}% done). Shields down, speed under 5.`;
+      break;
+    }
+  }
+}
+
+function startRescue(s) {
+  const m = s.mission;
+  m.dockAllowed = true;
+  setBeat(s, 'rescue', 'Dock with the relay: Tactical drops shields, Helm gets close at speed under 5.');
+  flash(s, 'AREA CLEAR');
+  addLog(s, 'Ambush over. Survivors are waiting at the relay');
+}
+
+function startEscape(s) {
+  const m = s.mission;
+  m.dockAllowed = false; m.jumpAllowed = true;
+  s.sci.plot = newPlot();
+  const a = Math.random() * Math.PI * 2;
+  spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 850, y: s.ship.y + Math.sin(a) * 850 });
+  if (!m.warned) { s.sci.scrambleUntil = s.t + 20; addLog(s, 'Jump signature detected. Something big is here!'); }
+  else addLog(s, 'The Corsair was right. A Dreadnought just jumped in!');
+  setBeat(s, 'escape', "Get out! Plot a jump and go. Don't fight the Dreadnought.");
+  flash(s, 'DREADNOUGHT INCOMING');
+}

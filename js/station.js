@@ -10,6 +10,21 @@ export const ROLE_INFO = {
 };
 const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
 
+const HOWTO = {
+  helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
+    'You only see blips and debris. Ask Science what things are. Torpedoes show up just 2 seconds out, so dodge when Science calls them.',
+    'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
+  tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
+    'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
+    'Load and fire torpedoes from 2 tubes. You also raise and drop shields: they must be down to dock.'],
+  engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
+    'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
+    "Send repair teams to fires and damaged systems. You can't see outside the ship, so make the crew tell you what's coming."],
+  science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
+    'Watch the red strip for incoming torpedoes and call them out so Helm can dodge. Answer hails when they come in.',
+    'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the TV shows.'],
+};
+
 // One id per browser tab. sessionStorage survives a reload (so a player who
 // refreshes gets their station back) but is not shared between tabs.
 function clientId() {
@@ -29,44 +44,55 @@ export function startStation(app, code, role, onExit) {
 
   app.innerHTML = `<div class="station" style="--role:${info.color}" id="st">
     <div class="st-head"><h2>${info.name}</h2><span class="small">Room ${code}</span>
-      <div class="net"><span class="dot" id="dot"></span><span id="ping">…</span></div></div>
+      <div class="net"><span class="dot" id="dot"></span><span id="ping">…</span></div><button class="help" id="help" aria-label="How to play this station">?</button></div>
+    <div class="obj" id="obj">Waiting for orders</div>
     <div id="body"><div class="panel">Connecting to room ${code}…</div></div>
   </div>
   <div class="cover hidden" id="cover"></div>`;
   const $ = (id) => document.getElementById(id);
   const send = (a, v) => link && link.send({ t: 'in', a, v });
 
-  function cover(text, buttons) {
+  // kind: 'wait' (before launch), 'help', 'lost', 'over', 'error'. Only wait and over clear themselves.
+  let coverKind = null;
+  function cover(text, buttons, kind = 'error') {
     const c = $('cover');
-    if (!text) { c.classList.add('hidden'); return; }
-    c.innerHTML = `<div><p>${text}</p>${buttons || ''}</div>`; c.classList.remove('hidden');
+    if (!text) { c.classList.add('hidden'); coverKind = null; return; }
+    c.innerHTML = `<div class="cover-card">${text}${buttons || ''}</div>`; c.classList.remove('hidden'); coverKind = kind;
     const back = c.querySelector('[data-back]'); if (back) back.onclick = leave;
+    const ok = c.querySelector('[data-ok]'); if (ok) ok.onclick = () => cover(null);
   }
+  const howto = (footer) => `<h2 style="color:${info.color}">${info.name}</h2><ul class="howto">${HOWTO[role].map((h) => `<li>${h}</li>`).join('')}</ul><p class="small">${footer}</p>`;
+  const waiting = () => cover(howto('Waiting for the host to launch…'), '', 'wait');
+  $('help').addEventListener('click', () => cover(howto('Tap ? any time to see this again.'), '<button class="primary" data-ok>Got it</button>', 'help'));
   function leave() { exited = true; clearInterval(pingTimer); if (link) link.close(); onExit(); }
 
   function connect() {
     link = joinRoom(code, {
       onOpen() { retry = 0; link.send({ t: 'hello', role, clientId: myId }); },
       onData(m) {
-        if (m.t === 'reject') { cover(m.reason, '<button class="primary" data-back>Back</button>'); exited = true; link.close(); return; }
+        if (m.t === 'reject') { cover(`<p>${esc(m.reason)}</p>`, '<button class="primary" data-back>Back</button>'); exited = true; link.close(); return; }
         if (m.t === 'welcome') {
-          welcomed = true; $('dot').classList.remove('bad'); cover(m.running ? null : 'Aboard. Waiting for the host to launch…');
+          welcomed = true; $('dot').classList.remove('bad');
+          if (m.running) cover(null); else waiting();
           if (!ui) { ui = BUILD[role]($('body'), send); }
           return;
         }
-        if (m.t === 'start') { cover(null); return; }
+        if (m.t === 'start') { if (coverKind !== 'help') cover(null); return; }
+        if (m.t === 'lobby') { waiting(); return; }
         if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms }); return; }
         if (m.t === 's') {
           prev = cur; cur = m.s; recvAt = performance.now();
-          if (m.run && !$('cover').classList.contains('hidden') && !cur.over) cover(null);
-          if (cur.over) cover('Ship destroyed. Waiting for the host to start a new game.');
+          if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the TV for your crew's stats.</p>`, '', 'over');
+          else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost')) cover(null);
+          else if (!m.run && !coverKind) waiting();
+          $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one raider at a time, forever. Practice the basics.';
           if (ui) ui.update(cur);
           if (m.ev) for (const t of m.ev) toast(t);
         }
       },
       onClose() { lost(); },
       onError(err) {
-        if (!welcomed) { cover((err && err.message) || 'Could not connect', '<button class="primary" data-back>Back</button>'); exited = true; return; }
+        if (!welcomed) { cover(`<p>${esc((err && err.message) || 'Could not connect')}</p>`, '<button class="primary" data-back>Back</button>'); exited = true; return; }
         lost();
       },
     });
@@ -74,7 +100,7 @@ export function startStation(app, code, role, onExit) {
   function lost() {
     if (exited) return;
     $('dot').classList.add('bad'); $('ping').textContent = 'lost';
-    cover('Connection lost. Reconnecting…', '<button class="secondary" data-back>Leave</button>');
+    cover('<p>Connection lost. Reconnecting…</p>', '<button class="secondary" data-back>Leave</button>', 'lost');
     const wait = Math.min(5000, 800 * ++retry);
     setTimeout(() => { if (!exited) connect(); }, wait);
   }
@@ -127,7 +153,8 @@ const BUILD = {
   helm(body, send) {
     body.innerHTML = `
       <div class="panel"><canvas class="radar" id="radar"></canvas>
-        <div class="kv" style="margin-top:8px"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div></div>
+        <div class="kv" style="margin-top:8px"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div>
+        <div class="dockline" id="dockline"></div></div>
       <div class="grid2"><button class="btn role big" id="left">◀ Port</button><button class="btn role big" id="right">Starboard ▶</button></div>
       <div class="panel"><h3>Throttle <b id="thr">30</b>%</h3><input type="range" class="slider" id="throttle" min="0" max="100" value="30"></div>
       <div class="grid2"><button class="btn big" id="evade">Evasive</button><button class="btn big" id="jump">Jump</button></div>
@@ -144,6 +171,10 @@ const BUILD = {
       update(s) {
         $('hd').textContent = deg(s.ship.h); $('spd').textContent = s.ship.v;
         $('coords').textContent = s.sci.plot.ready ? 'ready' : 'none';
+        const d = s.dock;
+        $('dockline').innerHTML = d.docked ? '<span class="ok">DOCKED. Hold still. Throttle up to break away.</span>'
+          : d.allowed ? `Dock: <b>${Math.max(0, d.dist - 55)} m</b> out · speed <span class="${s.ship.v < 5 ? 'ok' : 'no'}">${s.ship.v}</span> (under 5) · shields <span class="${s.shields.up ? 'no' : 'ok'}">${s.shields.up ? 'UP' : 'down'}</span>${d.prog > 0 ? ` · clamps ${Math.round(d.prog * 100)}%` : ''}`
+          : '';
         $('evade').textContent = s.ship.evading ? 'EVADING' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
         $('evade').disabled = s.ship.evadeIn > 0 && !s.ship.evading;
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
@@ -155,11 +186,11 @@ const BUILD = {
 
   tactical(body, send) {
     body.innerHTML = `
-      <div class="panel"><h3>Contacts</h3><div id="contacts" class="list-fixed"></div></div>
       <div class="panel"><h3>Beam frequency</h3><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div></div>
       <div class="panel"><button class="btn role big" id="beam" style="width:100%">Fire beams</button><div class="bar" style="margin-top:8px"><i id="charge"></i></div></div>
       <div class="panel"><h3>Torpedoes <b id="torps">0</b> left in the magazine</h3><div class="grid2" id="tubes"></div></div>
-      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>`;
+      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>
+      <div class="panel"><h3>Contacts</h3><div id="contacts" class="list-fixed"></div></div>`;
     const $ = (id) => body.querySelector('#' + id);
     for (const b of body.querySelectorAll('[data-freq]')) b.addEventListener('click', () => send('freq', b.dataset.freq));
     $('beam').addEventListener('click', () => send('fireBeam'));
@@ -174,7 +205,7 @@ const BUILD = {
         $('contacts').innerHTML = s.enemies.filter((e) => range(s, e) <= 900).map((e) => {
           const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
           const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
-          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}</b>
+          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${range(s, e)} m · ${inArc(s, e) ? '<span style="color:var(--good)">in arc</span>' : 'out of arc'} · shield ${e.shield}%</div></div>
             <button class="btn ${locked && prog >= 1 ? 'on' : 'role'}" data-lock="${e.id}">${label}</button></div>`;
         }).join('') || '<p class="small">No contacts in weapons range</p>';
@@ -242,12 +273,13 @@ const BUILD = {
     body.innerHTML = `
       <div class="panel"><canvas class="radar" id="lr"></canvas></div>
       <div class="warnbar" id="warn">No incoming fire</div>
-      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts" class="list-fixed"></div></div>
+      <div class="panel comms" id="comms"><h3 id="c-from">Comms</h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
       <div class="panel"><h3>Main screen</h3><div class="grid3">
         <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
       <div class="panel"><h3>Jump plot. Match the sensor readings: <b id="reading"></b></h3>
         <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
-        <p class="small" id="plotted"></p></div>`;
+        <p class="small" id="plotted"></p></div>
+      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts" class="list-fixed"></div></div>`;
     const $ = (id) => body.querySelector('#' + id);
     let last = null, scanning = null, lastIncoming = 0;
     body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('click', () => send('screen', b.dataset.screen)));
@@ -258,10 +290,21 @@ const BUILD = {
     const stop = () => { if (scanning) { scanning = null; send('scan', null); } };
     window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
     list.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('c-opts').addEventListener('click', (e) => { const b = e.target.closest('[data-opt]'); if (b) send('comms', b.dataset.opt); });
+    let commsKey = '';
     const cv = $('lr');
     return {
       update(s) {
         last = s;
+        const c = s.comms, key = c ? c.id + c.text : '';
+        if (key !== commsKey) { // only rebuild when the hail changes, so buttons don't flicker under a finger
+          commsKey = key;
+          $('comms').classList.toggle('hot', !!c);
+          $('c-from').textContent = c ? `Hail from ${c.from}` : 'Comms';
+          $('c-msg').textContent = c ? c.text : 'No hails';
+          $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
+          if (c && navigator.vibrate) navigator.vibrate(150);
+        }
         const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / 130).sort((a, b) => a - b);
         // Fixed-size strip: changes color and text, never height, so buttons below stay put.
         const w = $('warn');
@@ -269,18 +312,23 @@ const BUILD = {
         w.textContent = incoming.length ? `INCOMING TORPEDO ${Math.max(0, incoming[0]).toFixed(0)}s${incoming.length > 1 ? ` (+${incoming.length - 1} more)` : ''}` : 'No incoming fire';
         if (incoming.length > lastIncoming && navigator.vibrate) navigator.vibrate([80, 60, 80]);
         lastIncoming = incoming.length;
-        $('contacts').innerHTML = s.enemies.map((e) => {
+        const rl = s.relay, relayRow = rl ? (() => { const r = range(s, rl), inR = r <= s.sci.range;
+          return `<div class="contact"><div><b>${esc(rl.name)}${rl.scanned ? `: ${rl.lifeSigns} life signs` : ''}</b>
+            <div class="small">${r} m · ${rl.scanned ? 'scanned' : inR ? `scan ${Math.round(rl.scanProg * 100)}%` : 'out of sensor range'}</div>
+            <div class="bar" style="margin-top:4px"><i style="width:${Math.round(rl.scanProg * 100)}%"></i></div></div>
+            <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : 'Scan'}</button></div>`; })() : '';
+        $('contacts').innerHTML = relayRow + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
-          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}</b>
+          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${r} m · ${e.scanned ? 'scanned' : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(e.scanProg * 100)}%"></i></div></div>
             <button class="btn ${scanning === e.id ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : 'Scan'}</button></div>`;
-        }).join('') || '<p class="small">No contacts</p>';
+        }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>');
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;
-        $('reading').textContent = p.target.join(' · ');
-        p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', d === p.target[i]); });
-        $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : '';
+        $('reading').textContent = p.target ? p.target.join(' · ') : '? · ? · ?';
+        p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', !!p.target && d === p.target[i]); });
+        $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : (p.why || '');
       },
       draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 1300, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
     };

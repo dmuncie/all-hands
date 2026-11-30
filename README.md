@@ -4,6 +4,12 @@ A starship bridge game for 3 to 5 people. The host's browser runs the ship and s
 
 This build exists to pass **Gate 1**: 4 phones stay in sync for a full 45 minute session.
 
+## What's in it
+
+- **Mission 1: Silent Relay.** Answer a distress call, fly through a debris field, survive an ambush, decide whether to accept a surrender, dock with shields down under fire, and jump out before a Dreadnought tears you apart.
+- **Free play.** One raider at a time, forever. Good for learning the stations.
+- Every station has a **?** button with a 3 line how-to, and every phone shows the current objective.
+
 ## How to play a test session
 
 1. On the laptop connected to the TV, open the game and click **Host a game on this screen**.
