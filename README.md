@@ -19,7 +19,7 @@ This build exists to pass **Gate 1**: 4 phones stay in sync for a full 45 minute
 
 **Rejoining:** a QR code and the room code stay in the main screen's bottom right corner during play. It turns amber and lists open stations when someone drops. A player who closed their tab scans it and taps **Rejoin**. The main screen frees a station after 6 seconds of silence from that phone.
 
-Everyone needs to be on the same Wi-Fi for the first tests. Playing across the internet works most of the time, but some home and mobile networks block direct connections.
+**Where to play:** use the Cloudflare link (`all-hands.<your-subdomain>.workers.dev`). Connections go through a small relay server, so players can be anywhere: same room, different Wi-Fi, or cellular. The GitHub Pages link still works as a backup, but it connects phones directly to the host, which some networks block.
 
 ## Gate 1 checklist
 
@@ -45,11 +45,24 @@ Also write down: which phones and browsers, which station felt boring, and anyth
 | `js/sim.js` | The ship simulation. Runs only on the host |
 | `js/host.js` | Main screen, lobby, state broadcast at 10 updates a second |
 | `js/station.js` | The four phone stations |
+| `server/worker.js` | Cloudflare relay: one Durable Object per room code passes messages between host and phones, and serves the game files |
+| `wrangler.jsonc` | Cloudflare settings. `.github/workflows/deploy.yml` deploys on every push to main |
 | `js/draw.js` | Canvas drawing for the main screen and phone radars |
 
 No build step. Any static web host works, but it must be served over HTTPS for phones to connect.
 
 ## Local testing
+
+With the relay (same as production):
+
+```
+npm install
+npx wrangler dev
+```
+
+Then open `http://localhost:8787/?host=1` and `http://localhost:8787/?room=CODE`.
+
+Without the relay, tabs in one browser:
 
 ```
 python3 -m http.server 8765

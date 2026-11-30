@@ -133,7 +133,11 @@ export function startHost(app) {
     if (e.key === 'l' || e.key === 'L') $('lobby').classList.toggle('hidden'); // show the code again mid-game
   });
 
-  function broadcastAll(m) { for (const c of clients.values()) if (c.role) c.conn.send(m); }
+  // The relay can fan one message out to every phone; other transports loop.
+  function broadcastAll(m) {
+    if (room.broadcast) { room.broadcast(m); return 1; }
+    let n = 0; for (const c of clients.values()) if (c.role) { c.conn.send(m); n++; } return n;
+  }
 
   // ---- simulation loop (setInterval keeps ticking if the tab loses focus briefly)
   let last = performance.now(), acc = 0;
@@ -146,13 +150,12 @@ export function startHost(app) {
   setInterval(() => {
     if (!clients.size) { game.events = []; return; }
     const snap = snapshot(game), evs = game.events; game.events = [];
-    for (const c of clients.values()) {
-      if (!c.role) continue;
-      const mine = evs.filter((e) => e.role === c.role).map((e) => e.text);
-      const msg = { t: 's', s: snap, ev: mine.length ? mine : undefined, run: running };
-      c.conn.send(msg);
-      net.sent++; net.bytes += JSON.stringify(msg).length;
-    }
+    // One message for everyone; each phone picks out its own station's notices.
+    let ev;
+    for (const e of evs) { ev = ev || {}; (ev[e.role] = ev[e.role] || []).push(e.text); }
+    const msg = { t: 's', s: snap, ev, run: running };
+    const copies = broadcastAll(msg);
+    net.sent += copies; net.bytes += JSON.stringify(msg).length * copies;
     const now = performance.now();
     if (now - net.lastCalc > 1000) {
       const sec = (now - net.lastCalc) / 1000;

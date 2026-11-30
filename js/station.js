@@ -77,6 +77,9 @@ export function startStation(app, code, role, onExit) {
           if (!ui) { ui = BUILD[role]($('body'), send); }
           return;
         }
+        if (m.t === '_hostlost') { cover('<p>The main screen lost its connection. Waiting for it to come back…</p>', '<button class="secondary" data-back>Leave</button>', 'lost'); return; }
+        if (m.t === '_hostback') { link.send({ t: 'hello', role, clientId: myId }); return; }
+        if (m.t === '_hostgone') { cover('<p>The main screen left the game.</p>', '<button class="primary" data-back>Back</button>'); exited = true; return; }
         if (m.t === 'start') { if (coverKind !== 'help') cover(null); return; }
         if (m.t === 'lobby') { waiting(); return; }
         if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms }); return; }
@@ -87,7 +90,7 @@ export function startStation(app, code, role, onExit) {
           else if (!m.run && !coverKind) waiting();
           $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one raider at a time, forever. Practice the basics.';
           if (ui) ui.update(cur);
-          if (m.ev) for (const t of m.ev) toast(t);
+          if (m.ev && m.ev[role]) for (const t of m.ev[role]) toast(t);
         }
       },
       onClose() { lost(); },
@@ -106,6 +109,11 @@ export function startStation(app, code, role, onExit) {
   }
   connect();
   pingTimer = setInterval(() => link && link.send({ t: 'ping', ts: performance.now() }), 2000);
+  // If the main screen goes quiet without a clean disconnect, say so instead of freezing silently.
+  setInterval(() => {
+    if (exited || !welcomed || !recvAt || coverKind) return;
+    if (performance.now() - recvAt > 3000) cover('<p>The main screen is not responding. Waiting for it…</p>', '<button class="secondary" data-back>Leave</button>', 'lost');
+  }, 1000);
 
   // Reconnect fast when the phone wakes up.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !exited && $('dot').classList.contains('bad')) connect(); });

@@ -15,15 +15,62 @@ export function makeRoomCode() {
   return s;
 }
 
+// ws    - Cloudflare relay (default wherever the relay serves the game)
+// peer  - PeerJS direct connections (GitHub Pages fallback, ?net=peer)
+// local - BroadcastChannel between tabs, for tests (?net=local)
 export function transportName() {
-  return new URLSearchParams(location.search).get('net') === 'local' ? 'local' : 'peer';
+  const q = new URLSearchParams(location.search).get('net');
+  if (q === 'local' || q === 'peer' || q === 'ws') return q;
+  return location.hostname.endsWith('github.io') ? 'peer' : 'ws';
 }
+const wsBase = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
 
 // ---------------------------------------------------------------- host side
 // handlers: { onOpen(code), onConnect(conn), onData(conn, msg), onClose(conn), onError(err) }
 // conn: { id, send(msg), close() }
 export function hostRoom(handlers) {
-  return transportName() === 'local' ? hostLocal(handlers) : hostPeer(handlers);
+  const t = transportName();
+  return t === 'local' ? hostLocal(handlers) : t === 'ws' ? hostWs(handlers) : hostPeer(handlers);
+}
+
+// Host over the Cloudflare relay. Survives short drops: it reconnects to the
+// same room code and the relay hands back every station still waiting.
+function hostWs(h) {
+  let code = makeRoomCode(), ws = null, opened = false, retry = 0, closedByUs = false;
+  const conns = new Map();
+  const connect = () => {
+    ws = new WebSocket(`${wsBase()}/room/${code}/ws?as=host`);
+    ws.onmessage = (ev) => {
+      const d = ev.data;
+      if (d[0] === '{') {
+        const m = JSON.parse(d);
+        if (m.sys === 'taken') { code = makeRoomCode(); return; } // close follows; reconnect picks the new code
+        if (m.sys === 'ok') { retry = 0; if (!opened) { opened = true; h.onOpen(code); } }
+        return;
+      }
+      const kind = d[0], bar = d.indexOf('|'), id = kind === 'M' ? d.slice(1, bar) : d.slice(1);
+      if (kind === 'O') {
+        const conn = { id, send: (m) => wsSend('U' + id + '|' + JSON.stringify(m)), close: () => wsSend('K' + id) };
+        conns.set(id, conn); h.onConnect(conn);
+      } else if (kind === 'C') { const c = conns.get(id); if (c) { conns.delete(id); h.onClose(c); } }
+      else if (kind === 'M') { const c = conns.get(id); if (c) h.onData(c, JSON.parse(d.slice(bar + 1))); }
+    };
+    ws.onclose = () => {
+      if (closedByUs) return;
+      // Forget stations for now; the relay re-announces them when we're back.
+      for (const c of conns.values()) h.onClose(c);
+      conns.clear();
+      setTimeout(connect, Math.min(4000, 500 * ++retry));
+    };
+    ws.onerror = () => { if (!opened && retry > 3) h.onError({ type: 'network', message: 'Could not reach the game server' }); };
+  };
+  const wsSend = (str) => { if (ws && ws.readyState === 1) ws.send(str); };
+  connect();
+  return {
+    get code() { return code; },
+    broadcast: (m) => wsSend('A' + JSON.stringify(m)),
+    close: () => { closedByUs = true; ws && ws.close(); },
+  };
 }
 
 function hostPeer(h) {
@@ -74,7 +121,28 @@ function hostLocal(h) {
 // ------------------------------------------------------------- station side
 // handlers: { onOpen(), onData(msg), onClose(), onError(err) }
 export function joinRoom(code, h) {
-  return transportName() === 'local' ? joinLocal(code, h) : joinPeer(code, h);
+  const t = transportName();
+  return t === 'local' ? joinLocal(code, h) : t === 'ws' ? joinWs(code, h) : joinPeer(code, h);
+}
+
+function joinWs(code, h) {
+  const ws = new WebSocket(`${wsBase()}/room/${code.toUpperCase()}/ws?as=station`);
+  let open = false, done = false;
+  const finish = (fn) => { if (!done) { done = true; fn(); } };
+  const timer = setTimeout(() => finish(() => { h.onError({ type: 'timeout', message: 'Could not reach the game server' }); try { ws.close(); } catch (e) {} }), 10000);
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.sys === 'ok') { open = true; clearTimeout(timer); h.onOpen(); return; }
+    if (m.sys === 'nohost') return finish(() => { clearTimeout(timer); h.onError({ type: 'no-room', message: 'No game with that code' }); });
+    if (m.sys === 'full') return finish(() => { clearTimeout(timer); h.onError({ type: 'full', message: 'That room is full' }); });
+    if (m.sys) { h.onData({ t: '_' + m.sys }); return; } // hostlost, hostback, hostgone
+    h.onData(m);
+  };
+  ws.onclose = () => { clearTimeout(timer); if (open) finish(() => h.onClose()); else finish(() => h.onError({ type: 'network', message: 'Could not reach the game server' })); };
+  return {
+    send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); },
+    close: () => { done = true; try { ws.close(); } catch (e) {} },
+  };
 }
 
 function joinPeer(code, h) {
