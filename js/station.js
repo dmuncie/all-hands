@@ -9,6 +9,7 @@ export const ROLE_INFO = {
   science: { name: 'Science/Ops', blurb: 'Scan, warn, plot jumps', color: 'var(--science)' },
 };
 const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
+const WRENCH = '<svg class="wr" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.7 19.3l-7.4-7.4a6 6 0 0 0-7.6-7.6l3.6 3.6-2.8 2.8-3.6-3.6a6 6 0 0 0 7.6 7.6l7.4 7.4a1 1 0 0 0 1.4 0l1.4-1.4a1 1 0 0 0 0-1.4z"/></svg>';
 
 const HOWTO = {
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
@@ -19,7 +20,7 @@ const HOWTO = {
     'Load and fire torpedoes from 2 tubes. You also raise and drop shields: they must be down to dock.'],
   engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
-    "Send repair teams to fires and damaged systems. You can't see outside the ship, so make the crew tell you what's coming."],
+    "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
     'Watch the warning strip. Amber means an enemy is arming a torpedo, red means one is on the way. Keep callouts short: "Torpedo, 4 seconds!" Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
@@ -253,12 +254,13 @@ const BUILD = {
 
   engineering(body, send) {
     body.innerHTML = `
-      <div class="panel tight"><div class="kv"><span>Spare <b id="spare">0</b></span><span>Coolant <b id="cool">3</b> <span class="small" id="coolnext"></span></span><span>Hull <b id="hull">100</b></span><span>Shields <b id="sh">70/70</b></span></div></div>
+      <div class="panel tight engsum"><div class="kv"><span>Spare <b id="spare">0</b></span><span>Cool <b id="cool">3</b><span class="small" id="coolnext"></span></span><span>Hull <b id="hull">100</b></span><span>Shld <b id="sh">70/70</b></span></div>
+        <div class="teams" id="teams"></div></div>
       <div class="panel grow col" id="systems">${SYSTEMS.map((k) => `
         <div class="sysrow" data-sys="${k}">
           <div class="top"><div class="nm"><span class="name">${k}</span><span class="st" data-status></span></div><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
           <div class="bot"><div class="mini">Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div class="mini">Health <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
-            <button class="btn sm" data-team="0">T1</button><button class="btn sm" data-team="1">T2</button><button class="btn sm" data-cool>Cool</button></div>
+            <button class="btn sm fix" data-team="0">Fix 1</button><button class="btn sm fix" data-team="1">Fix 2</button><button class="btn sm" data-cool>Cool</button></div>
         </div>`).join('')}</div>`;
     const $ = (id) => body.querySelector('#' + id);
     let last = null;
@@ -275,7 +277,11 @@ const BUILD = {
         last = s;
         const used = SYSTEMS.reduce((n, k) => n + s.power[k], 0);
         $('spare').textContent = 12 - used; $('cool').textContent = s.coolant.charges + '/3';
-        $('coolnext').textContent = s.coolant.next ? `+1 in ${s.coolant.next}s` : '';
+        $('coolnext').textContent = s.coolant.next ? ` +1 in ${s.coolant.next}s` : '';
+        // Where each repair team is, in words.
+        const cap = (k) => k[0].toUpperCase() + k.slice(1);
+        const job = (k) => !k ? 'idle' : s.sys[k].fire ? `${cap(k)} fire` : s.sys[k].dmg > 0 ? cap(k) : `${cap(k)} done`;
+        setHTML($('teams'), [0, 1].map((i) => `<span class="${s.teams[i] ? 'busy' : ''}">${WRENCH}Team ${i + 1}: ${job(s.teams[i])}</span>`).join(''));
         $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front}/${s.shields.aft}` : 'DOWN';
         for (const row of body.querySelectorAll('[data-sys]')) {
           const k = row.dataset.sys, y = s.sys[k];
@@ -287,7 +293,16 @@ const BUILD = {
           if (y.off) st.push(`<span class="offline">OFF ${Math.ceil(y.off)}s</span>`);
           if (y.heat >= 75 && !y.off) st.push('<span class="offline">HOT</span>');
           setHTML(row.querySelector('[data-status]'), st.join(' '));
-          row.querySelectorAll('[data-team]').forEach((b) => b.classList.toggle('on', s.teams[Number(b.dataset.team)] === k));
+          // A team's button on the system it's working shows progress; fix buttons pulse on an unattended fire.
+          const unattended = y.fire && s.teams[0] !== k && s.teams[1] !== k;
+          row.querySelectorAll('[data-team]').forEach((b) => {
+            const here = s.teams[Number(b.dataset.team)] === k;
+            const prog = y.fire ? y.fireProg : (100 - y.dmg) / 100;
+            b.classList.toggle('on', here); b.classList.toggle('need', unattended);
+            b.style.setProperty('--p', here ? Math.round(prog * 100) + '%' : '0%');
+            const label = here ? (y.fire || y.dmg > 0 ? 'Fixing' : 'Done') : `Fix ${Number(b.dataset.team) + 1}`;
+            if (b.textContent !== label) b.textContent = label;
+          });
         }
       },
     };
