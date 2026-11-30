@@ -1,5 +1,6 @@
 # Publishes the game and relay server to Cloudflare on every push to main.
-# Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Needs repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Optional secret FEEDBACK_KEY: the password for the playtest results page.
 name: Deploy to Cloudflare
 on:
   push:
@@ -8,6 +9,10 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      FEEDBACK_KEY: ${{ secrets.FEEDBACK_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,6 +22,7 @@ jobs:
       - run: npm ci
       # Uses the wrangler version pinned in package-lock.json, the same one used for local testing.
       - run: npx wrangler deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Copies the results password into Cloudflare. Skipped until the secret exists.
+      - name: Set results password
+        if: env.FEEDBACK_KEY != ''
+        run: echo "$FEEDBACK_KEY" | npx wrangler secret put FEEDBACK_KEY

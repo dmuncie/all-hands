@@ -25,7 +25,7 @@ export function newGame(mode = 'free') {
   const sys = {};
   for (const k of SYSTEMS) sys[k] = { dmg: 0, heat: 0, offlineUntil: 0, fire: false, fireProg: 0 };
   const s = {
-    t: 0, mode, over: null, alert: 'normal',
+    t: 0, mode, over: null, alert: 'normal', gid: Math.random().toString(36).slice(2, 10),
     ship: { x: 0, y: 0, h: -Math.PI / 2, v: 0, turn: 0, throttle: 0.3, evadeUntil: 0, evadeReadyAt: 0, spoolUntil: 0, bumpAt: 0 },
     power: { engines: 3, weapons: 3, shields: 3, sensors: 3 },
     sys,
@@ -443,7 +443,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, k: { torpSpeed: ENEMY_TORP_SPEED },
+    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED },
     ship: { x: r0(ship.x), y: r0(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r0(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>All Hands: Playtest Results</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #070b12; --panel: #0f1622; --panel2: #152031; --line: #24324a; --ink: #e6edf7; --mute: #8797ad; --dim: #4a5a72;
+    --good: #3ddc97; --warn: #ffb347; --bad: #ff5a5f; --accent: #5cc8ff; color-scheme: dark; font-family: 'Chakra Petch', system-ui, sans-serif; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.45; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 30px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 28px 0 10px; } .mute { color: var(--mute); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .login { max-width: 420px; margin: 60px auto; }
+  input { font: inherit; font-size: 16px; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); padding: 10px 16px; min-height: 44px; }
+  button.primary { background: var(--accent); color: #04121c; border: 0; font-weight: 600; width: 100%; margin-top: 10px; }
+  .err { color: var(--bad); min-height: 1.4em; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi .big { font-size: 40px; font-weight: 700; line-height: 1.1; } .kpi .big.good { color: var(--good); }
+  .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--bg); margin: 8px 0 4px; }
+  .stack i { display: block; height: 100%; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--mute); }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .comments { display: grid; gap: 10px; }
+  .comment .meta { font-size: 13px; color: var(--mute); margin-bottom: 6px; }
+  .comment dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 15px; }
+  .comment dt { color: var(--mute); }
+  .bar-top { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="login card" id="login">
+    <h1>Playtest results</h1>
+    <p class="mute">Enter the results password you saved in GitHub as FEEDBACK_KEY.</p>
+    <form id="loginForm"><input id="key" type="password" autocomplete="current-password" placeholder="Password"><button class="primary" type="submit">Show results</button></form>
+    <p class="err" id="err"></p>
+  </div>
+  <div id="app" class="hidden"></div>
+</main>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops', captain: 'Captain' };
+  const COL = { definitely: 'var(--good)', maybe: 'var(--warn)', no: 'var(--bad)', bored: 'var(--bad)', right: 'var(--good)', overwhelmed: 'var(--warn)', hardly: 'var(--bad)', some: 'var(--warn)', constantly: 'var(--good)' };
+  const LABEL = { definitely: 'Definitely', maybe: 'Maybe', no: 'No', bored: 'Bored', right: 'Just right', overwhelmed: 'Overwhelmed', hardly: 'Hardly', some: 'Some', constantly: 'Constantly' };
+  let rows = [];
+
+  function stack(list, field, order) {
+    const vals = list.map((r) => r[field]).filter(Boolean), n = vals.length;
+    if (!n) return '<p class="mute">No answers yet</p>';
+    const counts = order.map((k) => [k, vals.filter((v) => v === k).length]);
+    return `<div class="stack">${counts.map(([k, c]) => `<i style="width:${(c / n) * 100}%;background:${COL[k]}" title="${LABEL[k]}: ${c}"></i>`).join('')}</div>
+      <div class="legend">${counts.map(([k, c]) => `<span><b style="background:${COL[k]}"></b>${LABEL[k]} ${Math.round((c / n) * 100)}% (${c})</span>`).join('')}</div>`;
+  }
+
+  function render() {
+    const n = rows.length;
+    const again = rows.filter((r) => r.again), def = again.filter((r) => r.again === 'definitely').length;
+    // A "crew" is everyone who played in the same room. A crew counts if most of its players said Definitely.
+    const crews = {};
+    for (const r of rows) if (r.room && r.again) (crews[r.room] = crews[r.room] || []).push(r.again);
+    const crewList = Object.values(crews), crewYes = crewList.filter((a) => a.filter((x) => x === 'definitely').length > a.length / 2).length;
+    const games = rows.filter((r) => r.secs), avgMin = games.length ? (games.reduce((t, r) => t + r.secs, 0) / games.length / 60).toFixed(1) : '–';
+    const wins = rows.filter((r) => r.outcome === 'won').length, ended = rows.filter((r) => r.outcome).length;
+    const comments = rows.filter((r) => r.idle || r.confusing || r.best || r.bugs);
+    const contacts = rows.filter((r) => r.contact);
+    $('app').innerHTML = `
+      <div class="bar-top"><div><h1>Playtest results</h1><p class="mute">${n} response${n === 1 ? '' : 's'}, newest first.</p></div>
+        <div><button id="csv">Download CSV</button> <button id="refresh">Refresh</button> <button id="out">Sign out</button></div></div>
+      <div class="kpis">
+        <div class="card kpi"><div class="mute">Gate 2: crews where most said "play again"</div><div class="big ${crewYes >= 3 ? 'good' : ''}">${crewYes} of ${crewList.length}</div><div class="mute">Target: 3 of 5 crews</div></div>
+        <div class="card kpi"><div class="mute">Players who'd definitely play again</div><div class="big">${again.length ? Math.round((def / again.length) * 100) + '%' : '–'}</div><div class="mute">${def} of ${again.length} who answered</div></div>
+        <div class="card kpi"><div class="mute">Average mission length</div><div class="big">${avgMin} min</div><div class="mute">Spec target: 30 to 35 min</div></div>
+        <div class="card kpi"><div class="mute">Missions won</div><div class="big">${ended ? Math.round((wins / ended) * 100) + '%' : '–'}</div><div class="mute">${wins} of ${ended} responses</div></div>
+      </div>
+      <h2>Would you play again?</h2><div class="card">${stack(rows, 'again', ['definitely', 'maybe', 'no'])}</div>
+      <h2>By station</h2>
+      <div class="roles">${Object.keys(NAMES).map((k) => { const rr = rows.filter((r) => r.role === k); if (!rr.length) return '';
+        return `<div class="card"><b>${NAMES[k]}</b> <span class="mute">${rr.length} response${rr.length === 1 ? '' : 's'}</span>
+          <div class="mute" style="margin-top:8px">How busy</div>${stack(rr, 'busy', ['bored', 'right', 'overwhelmed'])}
+          <div class="mute" style="margin-top:8px">Talked with crew</div>${stack(rr, 'talk', ['hardly', 'some', 'constantly'])}</div>`; }).join('') || '<p class="mute">No responses yet</p>'}</div>
+      <h2>What players wrote</h2>
+      <div class="comments">${comments.map((r) => `<div class="card comment"><div class="meta">${[NAMES[r.role] || r.role || 'Unknown station', r.outcome, r.secs ? Math.round(r.secs / 60) + ' min' : '', r.room ? 'room ' + r.room : '', new Date(r.at).toLocaleString()].filter(Boolean).map(esc).join(' · ')}</div>
+        <dl>${[['Nothing to do', r.idle], ['Confusing', r.confusing], ['Best moment', r.best], ['Bugs', r.bugs]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`).join('') || '<p class="mute">No written comments yet</p>'}</div>
+      <h2>Want an invite to the next playtest</h2>
+      <div class="card">${contacts.length ? `<table><tr><th>Contact</th><th>Station</th><th>When</th></tr>${contacts.map((r) => `<tr><td>${esc(r.contact)}</td><td>${esc(NAMES[r.role] || '')}</td><td>${new Date(r.at).toLocaleDateString()}</td></tr>`).join('')}</table>` : '<p class="mute">Nobody yet</p>'}</div>`;
+    $('csv').onclick = downloadCsv; $('refresh').onclick = load;
+    $('out').onclick = () => { try { localStorage.removeItem('ah-results-key'); } catch (e) {} location.reload(); };
+  }
+
+  function downloadCsv() {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]).filter((c) => c !== 'dedupe');
+    const cell = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `all-hands-feedback-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  }
+
+  async function load() {
+    let key = ''; try { key = localStorage.getItem('ah-results-key') || ''; } catch (e) {}
+    if (!key) return;
+    $('err').textContent = '';
+    try {
+      const r = await fetch('/api/feedback', { headers: { 'x-results-key': key } });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || 'Could not load results');
+      rows = j.rows; $('login').classList.add('hidden'); $('app').classList.remove('hidden'); render();
+    } catch (e) {
+      $('err').textContent = e.message; $('login').classList.remove('hidden'); $('app').classList.add('hidden');
+      if (/password/i.test(e.message)) try { localStorage.removeItem('ah-results-key'); } catch (x) {}
+    }
+  }
+
+  $('loginForm').onsubmit = (e) => { e.preventDefault(); try { localStorage.setItem('ah-results-key', $('key').value.trim()); } catch (x) {} load(); };
+  load();
+}
+</script>
+</body>
+</html>

@@ -235,3 +235,14 @@ body.in-station { overflow: hidden; touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) { .btn.fix.need { animation: none; background: #4a0f16; } }
 
 .teams span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* after-mission feedback form */
+.cover.form { place-items: start center; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.fb { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; text-align: left; }
+.fb .q { font-size: 15px; color: var(--ink); margin-top: 8px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg button { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); font-size: 15px; }
+.seg button.on { background: var(--role); color: #06101a; border-color: var(--role); font-weight: 600; }
+.fb input { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
+.fb .grid2 { margin-top: 8px; } .fb .primary, .fb .secondary { margin-top: 0; }
+.seg button { font-size: 14px; padding: 0 4px; }

@@ -90,6 +90,61 @@ export class Room extends DurableObject {
   }
 }
 
+// ------------------------------------------------------------- feedback
+// One Durable Object holds every playtest response in SQLite.
+const PICK = {
+  role: ['helm', 'tactical', 'engineering', 'science', 'captain'],
+  outcome: ['won', 'destroyed', 'quit'],
+  again: ['definitely', 'maybe', 'no'],
+  busy: ['bored', 'right', 'overwhelmed'],
+  talk: ['hardly', 'some', 'constantly'],
+};
+const TEXT = ['idle', 'confusing', 'best', 'bugs', 'contact', 'device', 'mode', 'room'];
+
+export class Feedback extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS fb (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, room TEXT, role TEXT, outcome TEXT, mode TEXT,
+      secs INTEGER, humans INTEGER, fps INTEGER, again TEXT, busy TEXT, talk TEXT, idle TEXT, confusing TEXT, best TEXT, bugs TEXT, contact TEXT, device TEXT, dedupe TEXT UNIQUE)`);
+    this.recent = new Map(); // ip -> [timestamps], a simple spam brake
+  }
+  async fetch(req) {
+    if (req.method === 'POST') {
+      const ip = req.headers.get('CF-Connecting-IP') || 'local', now = Date.now();
+      const hits = (this.recent.get(ip) || []).filter((t) => now - t < 3600e3);
+      if (hits.length >= 20) return json({ ok: false, error: 'Too many responses from this network. Try later.' }, 429);
+      hits.push(now); this.recent.set(ip, hits);
+      let b; try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'Bad request' }, 400); }
+      const row = {};
+      for (const [k, allowed] of Object.entries(PICK)) row[k] = allowed.includes(b[k]) ? b[k] : null;
+      for (const k of TEXT) row[k] = typeof b[k] === 'string' ? b[k].slice(0, 500) : null;
+      for (const k of ['secs', 'humans', 'fps']) row[k] = Number.isFinite(+b[k]) ? Math.round(+b[k]) : null;
+      if (!row.again && !row.busy && !row.idle && !row.confusing && !row.best && !row.bugs) return json({ ok: false, error: 'Empty response' }, 400);
+      const count = this.sql.exec('SELECT COUNT(*) AS n FROM fb').one().n;
+      if (count >= 20000) return json({ ok: false, error: 'Feedback storage full' }, 507);
+      const dedupe = typeof b.dedupe === 'string' ? b.dedupe.slice(0, 80) : null;
+      try {
+        this.sql.exec(`INSERT INTO fb (at, room, role, outcome, mode, secs, humans, fps, again, busy, talk, idle, confusing, best, bugs, contact, device, dedupe)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, new Date().toISOString(), row.room, row.role, row.outcome, row.mode, row.secs, row.humans, row.fps,
+          row.again, row.busy, row.talk, row.idle, row.confusing, row.best, row.bugs, row.contact, row.device, dedupe);
+      } catch (e) { if (!String(e).includes('UNIQUE')) throw e; }
+      return json({ ok: true });
+    }
+    const rows = this.sql.exec('SELECT * FROM fb ORDER BY id DESC LIMIT 5000').toArray();
+    return json({ ok: true, rows });
+  }
+}
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+
+// Constant-time-ish compare so the key can't be guessed letter by letter.
+function sameKey(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 function safeSend(ws, data) { try { ws.send(data); } catch (e) { /* socket already closing */ } }
 
 export default {
@@ -98,6 +153,19 @@ export default {
     const m = url.pathname.match(/^\/room\/([A-Z]{4})\/ws$/);
     if (m) return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
     if (url.pathname === '/api/ping') return new Response('ok');
+    if (url.pathname === '/api/feedback') {
+      const box = env.FEEDBACK.get(env.FEEDBACK.idFromName('all'));
+      if (req.method === 'POST') {
+        if (Number(req.headers.get('content-length') || 0) > 8000) return json({ ok: false, error: 'Too large' }, 413);
+        return box.fetch(req);
+      }
+      if (req.method === 'GET') {
+        if (!env.FEEDBACK_KEY) return json({ ok: false, error: 'Results password not set up yet' }, 503);
+        if (!sameKey(req.headers.get('x-results-key'), env.FEEDBACK_KEY)) return json({ ok: false, error: 'Wrong password' }, 401);
+        return box.fetch(new Request(req.url, { method: 'GET' }));
+      }
+      return json({ ok: false, error: 'Method not allowed' }, 405);
+    }
     return env.ASSETS.fetch(req);
   },
 };

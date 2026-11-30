@@ -164,7 +164,7 @@ export function startHost(app) {
     // One message for everyone; each phone picks out its own station's notices.
     let ev;
     for (const e of evs) { ev = ev || {}; (ev[e.role] = ev[e.role] || []).push(e.text); }
-    const msg = { t: 's', s: snap, ev, run: running };
+    const msg = { t: 's', s: snap, ev, run: running, hum: ROLES.filter((r) => holders[r]).length };
     const copies = broadcastAll(msg);
     net.sent += copies; net.bytes += JSON.stringify(msg).length * copies;
     const now = performance.now();

@@ -1,5 +1,5 @@
 // Station: one player's phone. Sends inputs, draws its own slice of the ship.
-import { joinRoom } from './net.js';
+import { joinRoom, transportName } from './net.js';
 import { fitCanvas, drawTactical, blend } from './draw.js';
 
 export const ROLE_INFO = {
@@ -45,6 +45,7 @@ export function startStation(app, code, role, onExit) {
   document.body.classList.add('in-station');
   // Remember the seat so a player who closed the tab can rejoin in one tap.
   try { localStorage.setItem('ah-last', JSON.stringify({ room: code.toUpperCase(), role, at: Date.now() })); } catch (e) {}
+  let lastFps = null;
   let link = null, welcomed = false, ui = null, prev = null, cur = null, recvAt = 0, retry = 0, pingTimer = null, exited = false;
 
   app.innerHTML = `<div class="station" style="--role:${info.color}" id="st">
@@ -62,12 +63,58 @@ export function startStation(app, code, role, onExit) {
   function cover(text, buttons, kind = 'error') {
     const c = $('cover');
     if (!text) { c.classList.add('hidden'); coverKind = null; return; }
-    c.innerHTML = `<div class="cover-card">${text}${buttons || ''}</div>`; c.classList.remove('hidden'); coverKind = kind;
+    c.innerHTML = `<div class="cover-card">${text}${buttons || ''}</div>`; c.classList.remove('hidden'); c.classList.toggle('form', kind === 'feedback'); coverKind = kind;
     const back = c.querySelector('[data-back]'); if (back) back.onclick = leave;
     const ok = c.querySelector('[data-ok]'); if (ok) ok.onclick = () => cover(null);
   }
   const howto = (footer) => `<h2 style="color:${info.color}">${info.name}</h2><ul class="howto">${HOWTO[role].map((h) => `<li>${h}</li>`).join('')}</ul><p class="small">${footer}</p>`;
-  const waiting = () => cover(howto('Waiting for the host to launch…'), '', 'wait');
+  const waiting = () => { if (coverKind !== 'feedback') cover(howto('Waiting for the host to launch…'), '', 'wait'); };
+
+  // ---- after-mission feedback: shown once per game on each phone, never closed by the game itself
+  const fbDone = new Set();
+  let lastRun = false, hum = 0;
+  const canSend = transportName() === 'ws' || transportName() === 'local';
+  const QUICK = [
+    ['again', 'Would you play again?', [['definitely', 'Definitely'], ['maybe', 'Maybe'], ['no', 'No']]],
+    ['busy', 'How busy was your station?', [['bored', 'Bored'], ['right', 'Just right'], ['overwhelmed', 'Overwhelmed']]],
+    ['talk', 'How much did you talk with your crew?', [['hardly', 'Hardly'], ['some', 'Some'], ['constantly', 'Constantly']]],
+  ];
+  const OPEN = [['idle', 'Was there a stretch with nothing to do? When?'], ['confusing', 'Anything confusing?'], ['best', 'Best moment? (optional)'],
+    ['bugs', 'Any bugs? (optional)'], ['contact', 'Want an invite to the next playtest? Email or Discord name (optional)']];
+  function settle() {
+    if (!cur || !lastRun) { coverKind = null; waiting(); }
+    else if (cur.over) cover(`<h2>Thanks!</h2><p>Waiting for the host to start the next game.</p>`, '', 'over');
+    else cover(null);
+  }
+  function showFeedback(s) {
+    const won = s.over.result === 'won', mins = Math.round(s.over.at / 60);
+    cover(`<h2>${won ? 'Mission complete' : 'Ship destroyed'}</h2>
+      <p class="small">2 quick minutes to help shape the game. You played ${info.name}${mins ? `, about ${mins} min` : ''}.</p>
+      <form class="fb" id="fb">${QUICK.map(([k, q, opts]) => `<div class="q">${q}</div><div class="seg" data-q="${k}">${opts.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}</div>`).join('')}
+      ${OPEN.map(([k, q]) => `<label class="q" for="fb-${k}">${q}</label><input id="fb-${k}" name="${k}" maxlength="500" autocomplete="off">`).join('')}
+      <p class="err" id="fb-err"></p>
+      <div class="grid2"><button type="button" class="secondary" id="fb-skip">Skip</button><button type="submit" class="primary" id="fb-send">Send</button></div></form>`, '', 'feedback');
+    const form = document.getElementById('fb'), picks = {};
+    form.querySelectorAll('[data-q]').forEach((seg) => seg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      picks[seg.dataset.q] = b.dataset.v; seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
+    document.getElementById('fb-skip').onclick = () => { fbDone.add(s.gid); settle(); };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { ...picks, role, outcome: s.over.result, mode: s.mode, room: code, secs: Math.round(s.over.at), humans: hum, fps: lastFps,
+        device: `${navigator.userAgent.slice(0, 140)} ${screen.width}x${screen.height}`, dedupe: s.gid + ':' + myId };
+      for (const [k] of OPEN) body[k] = form.elements[k].value.trim();
+      if (!body.again && !body.busy && !OPEN.some(([k]) => body[k])) { document.getElementById('fb-err').textContent = 'Tap at least one answer, or Skip.'; return; }
+      const btn = document.getElementById('fb-send'); btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const r = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error || 'Could not send');
+        fbDone.add(s.gid); settle();
+      } catch (err) { btn.disabled = false; btn.textContent = 'Send'; document.getElementById('fb-err').textContent = `${err.message}. Try again, or Skip.`; }
+    };
+  }
   $('help').addEventListener('click', () => cover(howto('Tap ? any time to see this again.'), '<button class="primary" data-ok>Got it</button>', 'help'));
   function leave() { exited = true; clearInterval(pingTimer); if (link) link.close(); onExit(); }
 
@@ -85,12 +132,14 @@ export function startStation(app, code, role, onExit) {
         if (m.t === '_hostlost') { cover('<p>The main screen lost its connection. Waiting for it to come back…</p>', '<button class="secondary" data-back>Leave</button>', 'lost'); return; }
         if (m.t === '_hostback') { link.send({ t: 'hello', role, clientId: myId }); return; }
         if (m.t === '_hostgone') { cover('<p>The main screen left the game.</p>', '<button class="primary" data-back>Back</button>'); exited = true; return; }
-        if (m.t === 'start') { if (coverKind !== 'help') cover(null); return; }
+        if (m.t === 'start') { if (coverKind !== 'help' && coverKind !== 'feedback') cover(null); return; }
         if (m.t === 'lobby') { waiting(); return; }
         if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms, fps }); return; }
         if (m.t === 's') {
-          prev = cur; cur = m.s; recvAt = performance.now();
-          if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
+          prev = cur; cur = m.s; recvAt = performance.now(); lastRun = !!m.run; hum = m.hum || hum;
+          if (coverKind === 'feedback') { /* let them finish: the form only closes on Send or Skip */ }
+          else if (cur.over && canSend && !fbDone.has(cur.gid)) showFeedback(cur);
+          else if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
           else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost')) cover(null);
           else if (!m.run && !coverKind) waiting();
           $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one raider at a time, forever. Practice the basics.';
@@ -147,7 +196,7 @@ export function startStation(app, code, role, onExit) {
       lastDraw = now; frames++;
       if (ui && ui.draw && cur) ui.draw(blend(prev, cur, Math.min(1, (performance.now() - recvAt) / 100)));
     }
-    if (now - fpsAt >= 2000) { fps = Math.round(frames * 1000 / (now - fpsAt)); frames = 0; fpsAt = now; }
+    if (now - fpsAt >= 2000) { fps = Math.round(frames * 1000 / (now - fpsAt)); lastFps = fps; frames = 0; fpsAt = now; }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
