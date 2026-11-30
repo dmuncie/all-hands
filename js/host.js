@@ -71,7 +71,7 @@ export function startHost(app) {
       cl.inCount++; cl.lastSeen = performance.now();
       if (m.t === 'hello') return hello(cl, m);
       if (m.t === 'ping') return conn.send({ t: 'pong', ts: m.ts });
-      if (m.t === 'rtt') { cl.rtt = m.ms; return; }
+      if (m.t === 'rtt') { cl.rtt = m.ms; cl.fps = m.fps; return; }
       if (m.t === 'in' && cl.role && running) applyInput(game, cl.role, m.a, m.v);
     },
     onClose(conn) { dropClient(conn.id); },
@@ -179,7 +179,7 @@ export function startHost(app) {
   function renderDebug() {
     if ($('debug').classList.contains('hidden')) return;
     const up = running ? (performance.now() - startedAt) / 1000 : 0;
-    const rows = [...clients.values()].map((c) => `<tr><td>${c.role ? ROLE_NAMES[c.role] : 'joining'}</td><td>${c.rtt == null ? '…' : c.rtt + ' ms'}</td><td>${(c.inRate || 0).toFixed(1)}/s in</td><td>${reconnects[c.role] || 0} rejoin</td></tr>`).join('');
+    const rows = [...clients.values()].map((c) => `<tr><td>${c.role ? ROLE_NAMES[c.role] : 'joining'}</td><td>${c.rtt == null ? '…' : c.rtt + ' ms'}</td><td${c.fps != null && c.fps < 15 ? ' style="color:var(--bad)"' : ''}>${c.fps == null ? '' : c.fps + ' fps'}</td><td>${(c.inRate || 0).toFixed(1)}/s in</td><td>${reconnects[c.role] || 0} rejoin</td></tr>`).join('');
     $('debug').innerHTML = `<b>Network</b> (${transportName()})<br>Session ${fmt(up)} · ${net.rate.toFixed(0)} msg/s out · ${(net.bytesRate / 1024).toFixed(1)} KB/s<table>${rows || '<tr><td>No stations</td></tr>'}</table>`;
   }
 

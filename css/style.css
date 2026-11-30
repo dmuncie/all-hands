@@ -158,6 +158,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: .02em; }
 /* science comms: fixed height so nothing below moves */
 .comms { height: 184px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
 .comms .msg { font-size: 14px; line-height: 1.35; flex: 1; overflow: hidden; }
+.comms .c-left { color: var(--warn); font-weight: 600; margin-left: 6px; }
+.comms.after { border-color: var(--dim); }
 .comms.hot { border-color: var(--science); box-shadow: 0 0 0 2px var(--science) inset; }
 .comms .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .comms .opts .btn { min-height: 44px; font-size: 14px; }
 .dockline { min-height: 20px; font-size: 14px; margin-top: 4px; color: var(--mute); } .dockline b { color: var(--ink); }

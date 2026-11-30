@@ -6,8 +6,8 @@ const STARS = (() => {
   return Array.from({ length: 260 }, () => ({ x: r() * 2400, y: r() * 2400, s: r() * 1.6 + 0.3, b: r() * 0.6 + 0.2 }));
 })();
 
-export function fitCanvas(c) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+export function fitCanvas(c, maxDpr = 2) {
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const ctx = c.getContext('2d');
@@ -31,7 +31,7 @@ function stars(ctx, W, H, cx, cy, scale, par = 0.3) {
 
 function shipShape(ctx, x, y, h, size, color, glow) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(h);
-  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
+  if (glow && !LITE) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
   ctx.fillStyle = color; ctx.beginPath();
   ctx.moveTo(size, 0); ctx.lineTo(-size * 0.7, size * 0.6); ctx.lineTo(-size * 0.35, 0); ctx.lineTo(-size * 0.7, -size * 0.6); ctx.closePath(); ctx.fill();
   ctx.restore();
@@ -51,7 +51,9 @@ function enemyShape(ctx, x, y, e, sc) {
 
 // view: snapshot-like object with ship, enemies, torps, fx (world coordinates)
 // opt: { scale, labels, torpRange, ranges:[{r,color,label}], arc, blipsOnly, grid }
+let LITE = false; // phones: skip glow effects, which are very slow on older devices
 export function drawTactical(ctx, W, H, v, opt) {
+  LITE = !!opt.lite;
   const sc = opt.scale, cx = W / 2, cy = H / 2, ship = v.ship;
   const P = (o) => [cx + (o.x - ship.x) * sc, cy + (o.y - ship.y) * sc];
   ctx.clearRect(0, 0, W, H);
@@ -71,10 +73,10 @@ export function drawTactical(ctx, W, H, v, opt) {
   }
   for (const f of v.fx || []) {
     if (f.k === 'beam') {
-      ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 3; ctx.shadowColor = '#ff6b6b'; ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 3; if (!LITE) { ctx.shadowColor = '#ff6b6b'; ctx.shadowBlur = 12; }
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
     } else if (f.k === 'ebeam') {
-      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3; ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3; if (!LITE) { ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 12; }
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
     } else if (f.k === 'boom') {
       const [x, y] = P(f); ctx.fillStyle = 'rgba(255,179,71,0.55)'; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill();

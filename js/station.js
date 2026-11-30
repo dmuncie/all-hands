@@ -82,7 +82,7 @@ export function startStation(app, code, role, onExit) {
         if (m.t === '_hostgone') { cover('<p>The main screen left the game.</p>', '<button class="primary" data-back>Back</button>'); exited = true; return; }
         if (m.t === 'start') { if (coverKind !== 'help') cover(null); return; }
         if (m.t === 'lobby') { waiting(); return; }
-        if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms }); return; }
+        if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms, fps }); return; }
         if (m.t === 's') {
           prev = cur; cur = m.s; recvAt = performance.now();
           if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
@@ -134,9 +134,15 @@ export function startStation(app, code, role, onExit) {
   }
 
   // Smooth canvas drawing between 10Hz updates.
-  function frame() {
+  // Radar at up to 30 frames a second; count real frames so the main screen can show phone performance.
+  let lastDraw = 0, frames = 0, fps = 0, fpsAt = performance.now();
+  function frame(now) {
     if (exited) return;
-    if (ui && ui.draw && cur) ui.draw(blend(prev, cur, Math.min(1, (performance.now() - recvAt) / 100)));
+    if (now - lastDraw >= 32 && !document.hidden) {
+      lastDraw = now; frames++;
+      if (ui && ui.draw && cur) ui.draw(blend(prev, cur, Math.min(1, (performance.now() - recvAt) / 100)));
+    }
+    if (now - fpsAt >= 2000) { fps = Math.round(frames * 1000 / (now - fpsAt)); frames = 0; fpsAt = now; }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -154,6 +160,8 @@ function hold(el, down, up) {
 const range = (s, e) => Math.round(Math.hypot(e.x - s.ship.x, e.y - s.ship.y));
 const inArc = (s, e) => { let d = Math.atan2(e.y - s.ship.y, e.x - s.ship.x) - s.ship.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d) <= Math.PI / 4; };
 const deg = (h) => Math.round(((h * 180) / Math.PI + 90 + 360) % 360);
+// Replace a list's HTML only when it changed, so the phone isn't re-laying out the page 10 times a second.
+const setHTML = (el, html) => { if (el.__html !== html) { el.__html = html; el.innerHTML = html; } };
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ------------------------------------------------------------------ roles
@@ -196,7 +204,7 @@ const BUILD = {
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
         if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 650, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (W / 2) / 650, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
     };
   },
 
@@ -218,21 +226,21 @@ const BUILD = {
     $('tubes').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-tube]'); if (b && !b.disabled) { e.preventDefault(); send(b.dataset.act, Number(b.dataset.tube)); } });
     return {
       update(s) {
-        $('contacts').innerHTML = s.enemies.filter((e) => range(s, e) <= 900).map((e) => {
+        setHTML($('contacts'), s.enemies.filter((e) => range(s, e) <= 900).map((e) => {
           const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
           const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
           return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${range(s, e)} m · ${inArc(s, e) ? '<span style="color:var(--good)">in arc</span>' : 'out of arc'} · shield ${e.shield}%</div></div>
             <button class="btn ${locked && prog >= 1 ? 'on' : 'role'}" data-lock="${e.id}">${label}</button></div>`;
-        }).join('') || '<p class="small">No contacts in weapons range</p>';
+        }).join('') || '<p class="small">No contacts in weapons range</p>');
         for (const b of body.querySelectorAll('[data-freq]')) b.classList.toggle('on', b.dataset.freq === s.tac.freq);
         $('charge').style.width = s.tac.beam + '%';
         $('beam').textContent = s.tac.beam >= 100 ? 'Fire beams' : `Charging ${s.tac.beam}%`;
         $('torps').textContent = s.tac.torps;
-        $('tubes').innerHTML = s.tac.tubes.map((t, i) => t.state === 'loaded'
+        setHTML($('tubes'), s.tac.tubes.map((t, i) => t.state === 'loaded'
           ? `<button class="btn on" data-tube="${i}" data-act="fireTube">Fire tube ${i + 1}</button>`
           : t.state === 'loading' ? `<button class="btn" disabled>Loading ${Math.round(t.prog * 100)}%</button>`
-          : `<button class="btn role" data-tube="${i}" data-act="loadTube" ${s.tac.torps ? '' : 'disabled'}>Load tube ${i + 1}</button>`).join('');
+          : `<button class="btn role" data-tube="${i}" data-act="loadTube" ${s.tac.torps ? '' : 'disabled'}>Load tube ${i + 1}</button>`).join(''));
         shieldsUp = s.shields.up; red = s.alert === 'red';
         $('shields').textContent = shieldsUp ? 'Shields up' : 'Shields DOWN'; $('shields').classList.toggle('on', shieldsUp);
         $('alert').textContent = red ? 'Cancel red alert' : 'Red alert';
@@ -289,7 +297,7 @@ const BUILD = {
     body.innerHTML = `
       <div class="panel"><canvas class="radar wide" id="lr"></canvas></div>
       <div class="warnbar" id="warn">No incoming fire</div>
-      <div class="panel comms" id="comms"><h3 id="c-from">Comms</h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
+      <div class="panel comms" id="comms"><h3><span id="c-from">Comms</span> <b id="c-left" class="c-left"></b></h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
       <div class="panel"><h3>Main screen</h3><div class="grid3">
         <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
       <div class="panel"><h3>Jump plot. Match the sensor readings: <b id="reading"></b></h3>
@@ -313,12 +321,15 @@ const BUILD = {
     return {
       update(s) {
         last = s;
-        const c = s.comms, key = c ? c.id + c.text : '';
+        // Live hail, or the outcome of the last one for 20 seconds, or nothing.
+        const c = s.comms, done = !c && s.lastComms, key = c ? c.id + c.text : done ? 'done' + done.text : '';
+        $('c-left').textContent = c && c.left != null ? `answer in ${c.left}s` : '';
         if (key !== commsKey) { // only rebuild when the hail changes, so buttons don't flicker under a finger
           commsKey = key;
           $('comms').classList.toggle('hot', !!c);
-          $('c-from').textContent = c ? `Hail from ${c.from}` : 'Comms';
-          $('c-msg').textContent = c ? c.text : 'No hails';
+          $('comms').classList.toggle('after', !!done);
+          $('c-from').textContent = c ? `Hail from ${c.from}` : done ? `Last hail: ${done.from}` : 'Comms';
+          $('c-msg').textContent = c ? c.text : done ? done.text : 'No hails';
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }
@@ -337,20 +348,20 @@ const BUILD = {
             <div class="small">${r} m · ${rl.scanned ? 'scanned' : inR ? `scan ${Math.round(rl.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(rl.scanProg * 100)}%"></i></div></div>
             <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : 'Scan'}</button></div>`; })() : '';
-        $('contacts').innerHTML = relayRow + s.enemies.map((e) => {
+        setHTML($('contacts'), relayRow + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${r} m · ${e.scanned ? 'scanned' : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(e.scanProg * 100)}%"></i></div></div>
             <button class="btn ${scanning === e.id ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : 'Scan'}</button></div>`;
-        }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>');
+        }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;
         $('reading').textContent = p.target ? p.target.join(' · ') : '? · ? · ?';
         p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', !!p.target && d === p.target[i]); });
         $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : (p.why || '');
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 1300, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (W / 2) / 1300, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
     };
   },
 };

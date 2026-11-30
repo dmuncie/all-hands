@@ -179,6 +179,7 @@ function undock(s, why) {
 function fireBeam(s) {
   const tac = s.tac, e = liveEnemy(s, tac.lock);
   if (!e || tac.lockProg < 1) return tell(s, 'tactical', 'No target lock');
+  if (e.passive) return tell(s, 'tactical', "Hold fire: they're surrendering. The Captain decides first");
   if (tac.beamCharge < 100) return tell(s, 'tactical', 'Beams charging');
   if (dist(s.ship, e) > BEAM_RANGE) return tell(s, 'tactical', 'Out of range. Ask Helm to close');
   if (Math.abs(angDiff(s.ship.h, bearing(s.ship, e))) > Math.PI / 4) return tell(s, 'tactical', 'Target outside firing arc. Ask Helm to turn');
@@ -193,6 +194,7 @@ function fireTube(s, i) {
   const tube = s.tac.tubes[i], e = liveEnemy(s, s.tac.lock);
   if (!tube || tube.state !== 'loaded') return tell(s, 'tactical', 'Tube not loaded');
   if (!e || s.tac.lockProg < 1) return tell(s, 'tactical', 'No target lock');
+  if (e.passive) return tell(s, 'tactical', "Hold fire: they're surrendering. The Captain decides first");
   tube.state = 'empty'; tube.prog = 0;
   s.torps.push({ id: nextId++, owner: 'ship', target: e.id, x: s.ship.x, y: s.ship.y, h: s.ship.h, life: 9, dodge: Math.random() < TYPES[e.type].dodge });
   addLog(s, 'Torpedo away');
@@ -456,7 +458,8 @@ export function snapshot(s) {
     debris: s.debris,
     relay: s.relay && { x: s.relay.x, y: s.relay.y, r: s.relay.r, name: s.relay.name, scanned: s.relay.scanned, scanProg: r1(s.relay.scanProg), lifeSigns: s.relay.scanned ? s.relay.lifeSigns : null },
     dock: { prog: r1(s.dock.prog), docked: s.dock.docked, transfer: r1(s.dock.transfer), allowed: !!(m && m.dockAllowed), dist: s.relay ? r0(dist(ship, s.relay) - s.relay.r) : null },
-    comms: s.comms,
+    comms: s.comms && { ...s.comms, left: s.comms.expires ? Math.max(0, Math.ceil(s.comms.expires - s.t)) : null },
+    lastComms: !s.comms && s.lastComms && s.t < s.lastComms.until ? { from: s.lastComms.from, text: s.lastComms.text } : null,
     mission: m && { title: m.title, beat: m.beat, objective: m.objective, flash: m.flash },
     log: s.log,
     stats: s.stats,
