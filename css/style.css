@@ -126,7 +126,13 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: .02em; }
 .dial { display: grid; grid-template-rows: auto auto auto; gap: 4px; text-align: center; }
 .dial .val { font-size: 32px; font-weight: 700; }
 .dial .val.ok { color: var(--good); }
-.warnings div { color: var(--bad); font-weight: 600; font-size: 18px; }
+.warnbar { height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; }
+.warnbar.hot { background: #4a0f16; border-color: var(--bad); color: #fff; font-size: 19px; box-shadow: 0 0 0 2px var(--bad) inset; }
+/* Lists that update 10 times a second hold their height so buttons below never move. */
+.list-fixed { min-height: 136px; }
+.list-fixed .contact { min-height: 64px; }
+.list-fixed > p { margin: 0; line-height: 64px; }
+[data-status] { min-height: 20px; }
 
 @media (prefers-reduced-motion: reduce) { .fire { animation: none; } .bar i { transition: none; } }
 @media (min-width: 700px) { .station { padding-top: 18px; } }

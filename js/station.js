@@ -155,7 +155,7 @@ const BUILD = {
 
   tactical(body, send) {
     body.innerHTML = `
-      <div class="panel"><h3>Contacts</h3><div id="contacts"></div></div>
+      <div class="panel"><h3>Contacts</h3><div id="contacts" class="list-fixed"></div></div>
       <div class="panel"><h3>Beam frequency</h3><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div></div>
       <div class="panel"><button class="btn role big" id="beam" style="width:100%">Fire beams</button><div class="bar" style="margin-top:8px"><i id="charge"></i></div></div>
       <div class="panel"><h3>Torpedoes <b id="torps">0</b> left in the magazine</h3><div class="grid2" id="tubes"></div></div>
@@ -241,15 +241,15 @@ const BUILD = {
   science(body, send) {
     body.innerHTML = `
       <div class="panel"><canvas class="radar" id="lr"></canvas></div>
-      <div class="panel warnings hidden" id="warn"></div>
-      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts"></div></div>
+      <div class="warnbar" id="warn">No incoming fire</div>
+      <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts" class="list-fixed"></div></div>
       <div class="panel"><h3>Main screen</h3><div class="grid3">
         <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
       <div class="panel"><h3>Jump plot. Match the sensor readings: <b id="reading"></b></h3>
         <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
         <p class="small" id="plotted"></p></div>`;
     const $ = (id) => body.querySelector('#' + id);
-    let last = null, scanning = null;
+    let last = null, scanning = null, lastIncoming = 0;
     body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('click', () => send('screen', b.dataset.screen)));
     body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { if (last) { const i = Number(b.dataset.dial); send('dial', { i, value: last.sci.plot.dials[i] + Number(b.dataset.d) }); } }));
     // Contacts re-render each update, so scan holding is tracked on the container.
@@ -263,8 +263,12 @@ const BUILD = {
       update(s) {
         last = s;
         const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / 130).sort((a, b) => a - b);
-        $('warn').classList.toggle('hidden', !incoming.length);
-        $('warn').innerHTML = incoming.map((t) => `<div>Incoming torpedo: ${Math.max(0, t).toFixed(0)}s</div>`).join('');
+        // Fixed-size strip: changes color and text, never height, so buttons below stay put.
+        const w = $('warn');
+        w.classList.toggle('hot', incoming.length > 0);
+        w.textContent = incoming.length ? `INCOMING TORPEDO ${Math.max(0, incoming[0]).toFixed(0)}s${incoming.length > 1 ? ` (+${incoming.length - 1} more)` : ''}` : 'No incoming fire';
+        if (incoming.length > lastIncoming && navigator.vibrate) navigator.vibrate([80, 60, 80]);
+        lastIncoming = incoming.length;
         $('contacts').innerHTML = s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}</b>
