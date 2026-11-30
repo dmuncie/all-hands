@@ -1,4 +1,5 @@
-// Canvas drawing shared by the TV and the phone screens.
+// Canvas drawing shared by the main screen and the phone screens.
+import { drawPlayer, drawEnemy, drawRelay, drawDebris, drawBoom, drawShieldHit } from './sprites.js';
 
 const STARS = (() => {
   let seed = 7;
@@ -29,32 +30,15 @@ function stars(ctx, W, H, cx, cy, scale, par = 0.3) {
   ctx.globalAlpha = 1;
 }
 
-function shipShape(ctx, x, y, h, size, color, glow) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(h);
-  if (glow && !LITE) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
-  ctx.fillStyle = color; ctx.beginPath();
-  ctx.moveTo(size, 0); ctx.lineTo(-size * 0.7, size * 0.6); ctx.lineTo(-size * 0.35, 0); ctx.lineTo(-size * 0.7, -size * 0.6); ctx.closePath(); ctx.fill();
-  ctx.restore();
-}
-
-function enemyShape(ctx, x, y, e, sc) {
-  const col = e.passive ? '#c9d4e3' : '#ff6b6b';
-  if (e.type === 'platform') {
-    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
-    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12); }
-    ctx.closePath(); ctx.stroke(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore(); ctx.lineWidth = 1;
-    return;
-  }
-  const size = e.type === 'cruiser' ? 26 : e.type === 'interceptor' ? 10 : 13;
-  shipShape(ctx, x, y, e.h, size, col, !e.passive);
-}
-
 // view: snapshot-like object with ship, enemies, torps, fx (world coordinates)
 // opt: { scale, labels, torpRange, ranges:[{r,color,label}], arc, blipsOnly, grid }
 let LITE = false; // phones: skip glow effects, which are very slow on older devices
 export function drawTactical(ctx, W, H, v, opt) {
   LITE = !!opt.lite;
   const sc = opt.scale, cx = W / 2, cy = H / 2, ship = v.ship;
+  const big = !LITE, now = performance.now() / 1000;                // animation clock (flicker, spin, blink)
+  const simT = opt.simT != null ? opt.simT : null;                   // host passes the exact sim time for effects
+  const fxFrac = (f) => (simT != null && f.until && f.d ? Math.max(0, Math.min(1, (f.until - simT) / f.d)) : 0.6);
   const P = (o) => [cx + (o.x - ship.x) * sc, cy + (o.y - ship.y) * sc];
   ctx.clearRect(0, 0, W, H);
   stars(ctx, W, H, ship.x * sc, ship.y * sc, sc, 1);
@@ -86,8 +70,6 @@ export function drawTactical(ctx, W, H, v, opt) {
     } else if (f.k === 'ebeam') {
       ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3; if (!LITE) { ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 12; }
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
-    } else if (f.k === 'boom') {
-      const [x, y] = P(f); ctx.fillStyle = 'rgba(255,179,71,0.55)'; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill();
     }
   }
   for (const p of v.torps || []) {
@@ -100,34 +82,36 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
   }
   // debris and the relay: everyone sees these, Helm needs them most
-  ctx.fillStyle = '#3a4558'; ctx.strokeStyle = '#56637a';
   for (const d of v.debris || []) {
     const [x, y] = P(d), r = Math.max(3, d.r * sc);
-    if (x < -r || y < -r || x > W + r || y > H + r) continue;
-    ctx.beginPath();
-    for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2, rr = r * (0.75 + 0.25 * Math.sin(k * 2.3 + d.r)); ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (x < -r * 1.3 || y < -r * 1.3 || x > W + r * 1.3 || y > H + r * 1.3) continue;
+    drawDebris(ctx, x, y, d, r, now);
   }
   if (v.relay) {
-    const [x, y] = P(v.relay), r = Math.max(8, v.relay.r * sc);
-    ctx.strokeStyle = '#9fd8ff'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x - r * 1.6, y); ctx.lineTo(x + r * 1.6, y); ctx.moveTo(x, y - r * 1.6); ctx.lineTo(x, y + r * 1.6); ctx.stroke(); ctx.lineWidth = 1;
+    const [x, y] = P(v.relay), r = Math.max(big ? 18 : 10, v.relay.r * sc);
+    drawRelay(ctx, x, y, r, { t: now, dockOpen: v.dock && v.dock.allowed });
     if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
     label(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4, '#cfe8ff');
   }
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
-    enemyShape(ctx, x, y, e, sc);
-    if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
+    const size = { raider: 28, interceptor: 20, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64);
+    drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
+    if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
-      label(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 16, y - 10, '#e6edf7');
-      if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + 16, y + 6); }
+      label(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
+      if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }
-  shipShape(ctx, cx, cy, ship.h, 16, '#5cc8ff', true);
-  if (ship.evading) { ctx.strokeStyle = '#5cc8ff'; ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.stroke(); }
+  const me = big ? 44 : 22;
+  drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
+  if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
+  // effects on top: explosions and shield hits
+  for (const f of v.fx || []) {
+    if (f.k === 'boom') { const [x, y] = P(f); drawBoom(ctx, x, y, f.big ? (big ? 30 : 20) : (big ? 16 : 11), fxFrac(f), (f.x || 0) % 7, LITE); }
+    else if (f.k === 'shield') drawShieldHit(ctx, cx, cy, ship.h, me, f.side, fxFrac(f));
+  }
 }
 
 // A first-person style "out the window" view for the TV.
@@ -145,14 +129,26 @@ export function drawForward(ctx, W, H, v, t) {
     ctx.globalAlpha = 1 - z; ctx.fillRect(px, py, (1 - z) * 2.5, (1 - z) * 2.5);
   }
   ctx.globalAlpha = 1;
-  for (const e of v.enemies || []) {
-    let d = Math.atan2(e.y - ship.y, e.x - ship.x) - ship.h;
+  // Everything in front of the ship, farthest first, sized by distance.
+  const things = [];
+  const add = (o, kind) => {
+    let d = Math.atan2(o.y - ship.y, o.x - ship.x) - ship.h;
     while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    if (Math.abs(d) > fov / 2) continue;
-    const r = Math.hypot(e.x - ship.x, e.y - ship.y), size = Math.max(10, 9000 / Math.max(r, 60));
-    const x = W / 2 + (d / (fov / 2)) * W / 2, y = H / 2 + Math.sin(t * 1.3 + r) * 12;
-    ctx.save(); ctx.translate(x, y); ctx.shadowColor = '#ff6b6b'; ctx.shadowBlur = 20; ctx.fillStyle = '#ff6b6b';
-    ctx.beginPath(); ctx.moveTo(0, -size * 0.3); ctx.lineTo(size, 0); ctx.lineTo(0, size * 0.3); ctx.lineTo(-size, 0); ctx.closePath(); ctx.fill(); ctx.restore();
+    const r = Math.hypot(o.x - ship.x, o.y - ship.y);
+    if (Math.abs(d) <= fov / 2 + 0.2 && r > 30) things.push({ o, kind, d, r });
+  };
+  for (const e of v.enemies || []) add(e, 'enemy');
+  for (const rock of v.debris || []) add(rock, 'rock');
+  if (v.relay) add(v.relay, 'relay');
+  things.sort((a, b) => b.r - a.r);
+  for (const { o, kind, d, r } of things) {
+    const x = W / 2 + (d / (fov / 2)) * W / 2, bob = Math.sin(t * 1.3 + r) * 8, y = H / 2 + bob;
+    const near = 9000 / Math.max(r, 60);
+    if (kind === 'enemy') {
+      const size = Math.max(14, near * ({ raider: 3, interceptor: 2.2, cruiser: 6.5, platform: 3 }[o.type] || 3));
+      drawEnemy(ctx, x, y, (o.h - ship.h) - Math.PI / 2, o.type, size, { t, passive: o.passive });
+    } else if (kind === 'rock') drawDebris(ctx, x, y + bob * 2, o, Math.max(3, near * o.r / 14), t);
+    else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, dockOpen: v.dock && v.dock.allowed });
   }
   for (const f of v.fx || []) if (f.k === 'beam') {
     ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(W * 0.3, H); ctx.lineTo(W / 2, H / 2); ctx.moveTo(W * 0.7, H); ctx.lineTo(W / 2, H / 2); ctx.stroke(); ctx.lineWidth = 1;

@@ -207,7 +207,7 @@ export function damageEnemy(s, e, dmg) {
   e.shield -= absorbed; e.hull -= dmg - absorbed;
   if (e.hull <= 0) {
     e.dead = true; e.respawnAt = s.t + 8; s.stats.kills++;
-    s.fx.push({ k: 'boom', x: e.x, y: e.y, until: s.t + 1.2 });
+    s.fx.push({ k: 'boom', x: e.x, y: e.y, until: s.t + 1.2, d: 1.2, big: true });
     addLog(s, e.name + ' destroyed');
     if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
     if (s.sci.scan === e.id) s.sci.scan = null;
@@ -218,7 +218,10 @@ export function damageShip(s, dmg, from) {
   s.stats.hits++;
   const facing = Math.abs(angDiff(s.ship.h, bearing(s.ship, from))) <= Math.PI / 2 ? 'front' : 'aft';
   let rem = dmg;
-  if (s.shields.up) { const a = Math.min(s.shields[facing], rem); s.shields[facing] -= a; rem -= a; }
+  if (s.shields.up) {
+    const a = Math.min(s.shields[facing], rem); s.shields[facing] -= a; rem -= a;
+    if (a > 0) s.fx.push({ k: 'shield', side: facing, until: s.t + 0.45, d: 0.45 });
+  }
   if (rem > 0) {
     s.hull = Math.max(0, s.hull - rem);
     const k = SYSTEMS[Math.floor(rand(0, 4))];
@@ -407,7 +410,7 @@ export function step(s, dt) {
   for (const p of s.torps) {
     p.life -= dt;
     const rock = s.debris.find((d) => dist(p, d) < d.r + 4);
-    if (rock) { p.life = 0; s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.5 }); if (p.owner === 'enemy') addLog(s, 'Enemy torpedo hit debris'); continue; }
+    if (rock) { p.life = 0; s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.5, d: 0.5 }); if (p.owner === 'enemy') addLog(s, 'Enemy torpedo hit debris'); continue; }
     if (p.owner === 'ship') {
       const e = s.enemies.find((x) => x.id === p.target && !x.dead);
       if (e) p.h += clamp(angDiff(p.h, bearing(p, e)), -2 * dt, 2 * dt);
@@ -415,14 +418,14 @@ export function step(s, dt) {
       if (e && dist(p, e) < 30) {
         p.life = 0;
         if (p.dodge) addLog(s, 'Torpedo missed. Target evaded');
-        else { damageEnemy(s, e, 35); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6 }); }
+        else { damageEnemy(s, e, 35); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 }); }
       }
     } else {
       p.x += Math.cos(p.h) * ENEMY_TORP_SPEED * dt; p.y += Math.sin(p.h) * ENEMY_TORP_SPEED * dt;
       if (dist(p, ship) < 28) {
         p.life = 0;
         if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); }
-        else { damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6 }); }
+        else { damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 }); }
       }
     }
   }

@@ -191,7 +191,7 @@ export function startHost(app) {
     v.fx = game.fx; // full-precision effects on the TV
     const mode = game.sci.screen;
     if (mode === 'forward') drawForward(ctx, W, H, v, performance.now() / 1000);
-    else drawTactical(ctx, W, H, v, { scale: mode === 'long' ? Math.min(W, H) / 4200 : Math.min(W, H) / 1500, labels: true, grid: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    else drawTactical(ctx, W, H, v, { simT: game.t, scale: mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250, labels: true, grid: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
     $('h-hull').textContent = v.hull;
     $('h-sh').textContent = v.shields.up ? `${v.shields.front} / ${v.shields.aft}` : 'DOWN';
     $('h-pw').textContent = SYSTEMS.map((k) => v.sys[k].off ? 'X' : v.power[k]).join(' ');
