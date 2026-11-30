@@ -35,7 +35,7 @@ export function newGame(mode = 'free') {
     hull: 100,
     tac: { lock: null, lockProg: 0, freq: 'A', beamCharge: 100, tubes: [{ state: 'loaded', prog: 1 }, { state: 'empty', prog: 0 }], torps: 7 },
     sci: { scan: null, screen: 'tactical', plot: newPlot(), scrambleUntil: 0 },
-    enemies: [], torps: [], fx: [], debris: [], relay: null,
+    enemies: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
     dock: { prog: 0, docked: false, transfer: 0 },
     comms: null, mission: null,
     log: [], events: [],
@@ -98,7 +98,7 @@ export function applyInput(s, role, a, v) {
     case 'evade':
       if (s.dock.docked) { tell(s, role, "Can't evade while docked"); break; }
       if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evasive not ready'); break; }
-      ship.evadeUntil = s.t + 1.2; ship.evadeReadyAt = s.t + 10; addLog(s, 'Helm: evasive maneuvers!'); break;
+      ship.evadeUntil = s.t + 1.2; ship.evadeReadyAt = s.t + 8; addLog(s, 'Helm: evasive maneuvers!'); break;
     case 'jump':
       if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
       if (s.dock.docked) { tell(s, role, 'Undock first'); break; }
@@ -365,10 +365,17 @@ export function step(s, dt) {
       const gx = ship.x + Math.cos(e.orbitAng) * T.orbitR, gy = ship.y + Math.sin(e.orbitAng) * T.orbitR;
       const d = Math.hypot(gx - e.x, gy - e.y), sp = Math.min(T.speed * dt, d);
       if (d > 1) { e.h = Math.atan2(gy - e.y, gx - e.x); e.x += ((gx - e.x) / d) * sp; e.y += ((gy - e.y) / d) * sp; }
+      // enemies fly around debris too: slide along the rock instead of through it
+      for (const rock of s.debris) {
+        const rr = rock.r + (e.type === 'cruiser' ? 40 : 22), dd = dist(e, rock);
+        if (dd < rr) { const a = bearing(rock, e); e.x = rock.x + Math.cos(a) * rr; e.y = rock.y + Math.sin(a) * rr; }
+      }
     } else e.h = bearing(e, ship);
     if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt);
     if (e.passive) continue;
     if (s.t >= e.fireAt && dist(e, ship) < 900) {
+      if (s.t < s.nextEnemyTorp) { e.fireAt = s.nextEnemyTorp + rand(0.5, 2); continue; }
+      s.nextEnemyTorp = s.t + 3;
       e.fireAt = s.t + rand(T.torp[0], T.torp[1]);
       const tt = dist(e, ship) / 130;
       const ax = ship.x + Math.cos(ship.h) * ship.v * tt, ay = ship.y + Math.sin(ship.h) * ship.v * tt;
@@ -385,6 +392,8 @@ export function step(s, dt) {
   // torpedoes
   for (const p of s.torps) {
     p.life -= dt;
+    const rock = s.debris.find((d) => dist(p, d) < d.r + 4);
+    if (rock) { p.life = 0; s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.5 }); if (p.owner === 'enemy') addLog(s, 'Enemy torpedo hit debris'); continue; }
     if (p.owner === 'ship') {
       const e = s.enemies.find((x) => x.id === p.target && !x.dead);
       if (e) p.h += clamp(angDiff(p.h, bearing(p, e)), -2 * dt, 2 * dt);

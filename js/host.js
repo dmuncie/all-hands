@@ -198,7 +198,11 @@ export function startHost(app) {
       $('over').classList.remove('hidden'); $('over').classList.toggle('won', won);
       $('over-title').textContent = won ? 'MISSION COMPLETE' : 'SHIP DESTROYED';
       const rows = [['Time', fmt(game.over.at)], ['Hull remaining', Math.round(game.hull) + '%']];
-      if (game.mode === 'mission1') rows.push(['Survivors saved', `${st.survivors} of 12`], ['Corsair surrender', st.surrendered == null ? 'Never offered' : st.surrendered ? 'Accepted' : 'Refused']);
+      // Only show mission rows the crew actually reached, so a loss doesn't spoil what comes later.
+      if (game.mode === 'mission1') {
+        if (game.relay && game.relay.scanned) rows.push(['Survivors saved', `${st.survivors} of ${game.relay.lifeSigns}`]);
+        if (game.mission.offered) rows.push(['Corsair surrender', st.surrendered ? 'Accepted' : 'Refused']);
+      }
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
     }

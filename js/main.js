@@ -3,6 +3,15 @@ import { startHost } from './host.js';
 import { startStation, ROLE_INFO } from './station.js';
 
 const app = document.getElementById('app');
+
+// Show script errors on screen so device testers can report them (tap to dismiss).
+function showError(msg) {
+  let bar = document.querySelector('.errbar');
+  if (!bar) { bar = document.createElement('div'); bar.className = 'errbar'; bar.onclick = () => bar.remove(); document.body.appendChild(bar); }
+  bar.textContent = 'Error: ' + msg + ' (tap to hide, screenshot this for Claude)';
+}
+window.addEventListener('error', (e) => showError(`${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => showError(String(e.reason && e.reason.message || e.reason)));
 const params = new URLSearchParams(location.search);
 
 function landing() {
@@ -15,7 +24,7 @@ function landing() {
   app.innerHTML = `
     <div class="landing"><div class="card">
       <div class="logo">ALL HANDS</div>
-      <p class="tag">A starship bridge for 3 to 5 people. One screen on the TV, everyone else on a phone.</p>
+      <p class="tag">A starship bridge for 3 to 5 people. One shared main screen, everyone else on a phone.</p>
       ${last ? `<button class="primary" id="rejoin" style="margin:0 0 8px">Rejoin room ${last.room} as ${ROLE_INFO[last.role].name}</button>` : ''}
       <div id="join">
         <label class="field" for="code">Room code</label>
@@ -27,14 +36,14 @@ function landing() {
         <div class="err" id="err"></div>
       </div>
       <button class="secondary" id="host">Host a game on this screen</button>
-      <p class="small">Host on a laptop connected to the TV. Players join from any phone, tablet, or laptop.</p>
+      <p class="small">Host on the computer driving the main screen: a laptop, monitor, TV, or projector. Players join from any phone, tablet, or laptop.</p>
     </div></div>`;
   const codeIn = document.getElementById('code');
   codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z]/g, ''); });
   for (const b of app.querySelectorAll('.role-btn')) {
     b.addEventListener('click', () => {
       const code = codeIn.value.trim();
-      if (code.length !== 4) { document.getElementById('err').textContent = 'Enter the 4 letter code shown on the TV'; codeIn.focus(); return; }
+      if (code.length !== 4) { document.getElementById('err').textContent = 'Enter the 4 letter code shown on the main screen'; codeIn.focus(); return; }
       startStation(app, code, b.dataset.role, landing);
     });
   }

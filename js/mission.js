@@ -66,10 +66,11 @@ function arrive(s) {
     s.debris.push(d);
   }
   // Ambushers hide in the debris near the relay; a mine platform waits behind it.
+  // They wait past the debris, so the fight starts in open space once Helm clears the rocks.
   m.ambushers = [
-    spawnEnemy(s, 'raider', { x: -380, y: -1250, dormant: true, hidden: true }).id,
-    spawnEnemy(s, 'raider', { x: -120, y: -1820, dormant: true, hidden: true }).id,
-    spawnEnemy(s, 'interceptor', { x: 420, y: -1180, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'raider', { x: -460, y: -1680, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'raider', { x: 320, y: -1920, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'interceptor', { x: 520, y: -1520, dormant: true, hidden: true }).id,
   ];
   m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, hidden: true }).id;
   m.jumpAllowed = false;
@@ -87,8 +88,9 @@ export function missionStep(s, dt) {
 
   switch (m.beat) {
     case 'arrive': {
-      const spotted = ambushers.some((e) => !e.hidden);
-      if (s.relay.scanned || dist(s.ship, s.relay) < 700 || (spotted && since > 4) || since > 240 || ambushers.some((e) => !e.dormant)) {
+      // Spring the trap once the ship is out of the debris (or someone shoots first, or the crew stalls).
+      const clear = s.ship.y < -1330 || dist(s.ship, s.relay) < 320;
+      if (clear || since > 300 || ambushers.some((e) => !e.dormant)) {
         for (const e of ambushers) { e.dormant = false; e.hidden = false; e.fireAt = s.t + rand(3, 6); }
         setBeat(s, 'ambush', 'Survive the ambush. Take out or drive off the Corsairs.');
         m.ambushAt = s.t;

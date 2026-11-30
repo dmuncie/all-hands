@@ -136,8 +136,11 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: .02em; }
 .warnbar { height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; }
 .warnbar.hot { background: #4a0f16; border-color: var(--bad); color: #fff; font-size: 19px; box-shadow: 0 0 0 2px var(--bad) inset; }
 /* Lists that update 10 times a second hold their height so buttons below never move. */
-.list-fixed { min-height: 136px; }
+/* Fixed height, scrolls inside, so the page never grows or shrinks under a finger. */
+.list-fixed { height: 200px; overflow-y: auto; overscroll-behavior: contain; }
 .list-fixed .contact { min-height: 64px; }
+.radar.wide { aspect-ratio: 4 / 3; }
+.errbar { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; background: #5a1018; border: 1px solid var(--bad); color: #fff; border-radius: 10px; padding: 10px 12px; font: 13px/1.4 ui-monospace, monospace; }
 .list-fixed > p { margin: 0; line-height: 64px; }
 [data-status] { min-height: 20px; }
 

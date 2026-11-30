@@ -22,7 +22,7 @@ const HOWTO = {
     "Send repair teams to fires and damaged systems. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
     'Watch the red strip for incoming torpedoes and call them out so Helm can dodge. Answer hails when they come in.',
-    'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the TV shows.'],
+    'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
 
 // One id per browser tab. sessionStorage survives a reload (so a player who
@@ -82,7 +82,7 @@ export function startStation(app, code, role, onExit) {
         if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms }); return; }
         if (m.t === 's') {
           prev = cur; cur = m.s; recvAt = performance.now();
-          if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the TV for your crew's stats.</p>`, '', 'over');
+          if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
           else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost')) cover(null);
           else if (!m.run && !coverKind) waiting();
           $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one raider at a time, forever. Practice the basics.';
@@ -271,7 +271,7 @@ const BUILD = {
 
   science(body, send) {
     body.innerHTML = `
-      <div class="panel"><canvas class="radar" id="lr"></canvas></div>
+      <div class="panel"><canvas class="radar wide" id="lr"></canvas></div>
       <div class="warnbar" id="warn">No incoming fire</div>
       <div class="panel comms" id="comms"><h3 id="c-from">Comms</h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
       <div class="panel"><h3>Main screen</h3><div class="grid3">
@@ -282,7 +282,8 @@ const BUILD = {
       <div class="panel"><h3>Contacts. Hold to scan</h3><div id="contacts" class="list-fixed"></div></div>`;
     const $ = (id) => body.querySelector('#' + id);
     let last = null, scanning = null, lastIncoming = 0;
-    body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('click', () => send('screen', b.dataset.screen)));
+    // React on touch-down: a tap still counts even if the page shifts before the finger lifts.
+    body.querySelectorAll('[data-screen]').forEach((b) => b.addEventListener('pointerdown', () => send('screen', b.dataset.screen)));
     body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { if (last) { const i = Number(b.dataset.dial); send('dial', { i, value: last.sci.plot.dials[i] + Number(b.dataset.d) }); } }));
     // Contacts re-render each update, so scan holding is tracked on the container.
     const list = $('contacts');
