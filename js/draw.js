@@ -85,7 +85,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     const [x, y] = P(p); ctx.fillStyle = p.o === 'e' ? '#ffb347' : '#5cc8ff';
     ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
     if (opt.labels && p.o === 'e') {
-      const eta = Math.hypot(p.x - ship.x, p.y - ship.y) / 130;
+      const eta = Math.hypot(p.x - ship.x, p.y - ship.y) / ((v.k && v.k.torpSpeed) || 75);
       ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(eta.toFixed(0) + 's', x + 7, y - 6);
     }
   }
@@ -111,6 +111,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     const [x, y] = P(e);
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
     enemyShape(ctx, x, y, e, sc);
+    if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
       ctx.fillStyle = '#e6edf7'; ctx.font = '13px Chakra Petch, sans-serif';
       ctx.fillText(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + 16, y - 10);

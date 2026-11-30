@@ -2,7 +2,7 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, dist, bearing, angDiff, tell, addLog } from './sim.js';
 
 const ROLE_NAME = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science' };
 // Seconds between decisions per station: slow enough to feel human.
@@ -65,10 +65,10 @@ function steerTo(s, goal) {
 const BOTS = {
   helm(s, { set, act, mem }) {
     const ship = s.ship, b = beat(s);
-    // Dodge: watch enemy torpedoes about 1.3 seconds out; miss about 1 in 4 on purpose.
+    // Dodge when a torpedo is about 1 second out (inside the 2 second evasive window); miss about 1 in 4 on purpose.
     for (const p of s.torps) {
       if (p.owner !== 'enemy' || mem.evaded.has(p.id)) continue;
-      if (dist(p, ship) < 170) {
+      if (dist(p, ship) / ENEMY_TORP_SPEED < EVADE_TIME * 0.55) {
         mem.evaded.add(p.id);
         if (Math.random() < 0.75 && s.t >= ship.evadeReadyAt && !s.dock.docked) act(s, 'helm', 'evade');
       }
@@ -173,8 +173,9 @@ const BOTS = {
     }
     // Torpedo callouts for a human Helm.
     for (const p of s.torps) {
-      if (p.owner === 'enemy' && dist(p, ship) < 400) say('helm', 'torp-' + p.id, `Science (autopilot): torpedo incoming, ${Math.max(1, Math.round(dist(p, ship) / 130))} seconds!`);
+      if (p.owner === 'enemy') say('helm', 'torp-' + p.id, `Science (autopilot): torpedo, ${Math.max(1, Math.round(dist(p, ship) / ENEMY_TORP_SPEED))} seconds!`);
     }
+    for (const e of s.enemies) if (e.armed && !e.dead && !e.hidden) say('helm', 'arm-' + e.id + '-' + Math.round(e.fireAt), `Science (autopilot): ${e.scanned ? e.name : 'enemy'} arming a torpedo`);
     // Scanning: the relay while approaching it, otherwise the nearest unscanned enemy.
     const range = sensorRange(s);
     let scan = null;

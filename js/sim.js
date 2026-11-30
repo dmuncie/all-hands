@@ -15,9 +15,9 @@ let nextId = 1;
 
 // Enemy types. torp = [min, max] seconds between torpedoes; beam = seconds between beam shots.
 export const TYPES = {
-  raider: { name: 'Corsair Raider', shield: 100, hull: 100, speed: 85, orbitR: 380, orbitW: 0.22, torp: [8, 12], torpDmg: 20, dodge: 0.25 },
-  interceptor: { name: 'Corsair Interceptor', shield: 60, hull: 60, speed: 130, orbitR: 300, orbitW: 0.4, torp: [7, 10], torpDmg: 12, dodge: 0.4 },
-  cruiser: { name: 'Corsair Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [5, 7], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
+  raider: { name: 'Corsair Raider', shield: 100, hull: 100, speed: 85, orbitR: 380, orbitW: 0.22, torp: [10, 14], torpDmg: 20, dodge: 0.25 },
+  interceptor: { name: 'Corsair Interceptor', shield: 60, hull: 60, speed: 130, orbitR: 300, orbitW: 0.4, torp: [9, 12], torpDmg: 12, dodge: 0.4 },
+  cruiser: { name: 'Corsair Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
   platform: { name: 'Mine Platform', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
 };
 
@@ -76,6 +76,9 @@ const f = (s, k) => 0.4 + 0.2 * eff(s, k);
 export const shieldMax = (s) => 40 + 10 * eff(s, 'shields');
 export const sensorRange = (s) => 300 + 100 * eff(s, 'sensors');
 export const BEAM_RANGE = 520, LOCK_RANGE = 700, DOCK_SPEED = 5;
+// Enemy torpedo pacing. Built around people talking: Science sees the wind-up (ARM)
+// and the launch, says it out loud, and Helm still has time to react.
+export const ENEMY_TORP_SPEED = 75, TORP_ARM = 2, TORP_SPACING = 5, EVADE_TIME = 2;
 const liveEnemy = (s, id) => s.enemies.find((x) => x.id === id && !x.dead && !x.hidden);
 
 // --------------------------------------------------------------- inputs
@@ -98,7 +101,7 @@ export function applyInput(s, role, a, v) {
     case 'evade':
       if (s.dock.docked) { tell(s, role, "Can't evade while docked"); break; }
       if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evasive not ready'); break; }
-      ship.evadeUntil = s.t + 1.2; ship.evadeReadyAt = s.t + 8; addLog(s, 'Helm: evasive maneuvers!'); break;
+      ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + 8; addLog(s, 'Helm: evasive maneuvers!'); break;
     case 'jump':
       if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
       if (s.dock.docked) { tell(s, role, 'Undock first'); break; }
@@ -375,13 +378,20 @@ export function step(s, dt) {
     } else e.h = bearing(e, ship);
     if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt);
     if (e.passive) continue;
-    if (s.t >= e.fireAt && dist(e, ship) < 900) {
-      if (s.t < s.nextEnemyTorp) { e.fireAt = s.nextEnemyTorp + rand(0.5, 2); continue; }
-      s.nextEnemyTorp = s.t + 3;
+    // Wind-up: TORP_ARM seconds before launch the enemy is visibly "arming" (Science can call it).
+    // Only one enemy launch per TORP_SPACING seconds, reserved when the wind-up starts.
+    // No point-blank shots: a torpedo always flies long enough for a callout.
+    if (!e.armed && s.t >= e.fireAt - TORP_ARM && dist(e, ship) < 900 && dist(e, ship) > 250) {
+      if (s.t + TORP_ARM < s.nextEnemyTorp) e.fireAt = s.nextEnemyTorp + rand(0.5, 2);
+      else { e.armed = true; e.fireAt = s.t + TORP_ARM; s.nextEnemyTorp = e.fireAt + TORP_SPACING; }
+    }
+    if (e.armed && s.t >= e.fireAt) {
+      e.armed = false;
       e.fireAt = s.t + rand(T.torp[0], T.torp[1]);
-      const tt = dist(e, ship) / 130;
+      if (dist(e, ship) >= 900 || dist(e, ship) <= 200) continue; // target slipped away or got too close during the wind-up
+      const tt = dist(e, ship) / ENEMY_TORP_SPEED;
       const ax = ship.x + Math.cos(ship.h) * ship.v * tt, ay = ship.y + Math.sin(ship.h) * ship.v * tt;
-      s.torps.push({ id: nextId++, owner: 'enemy', x: e.x, y: e.y, h: Math.atan2(ay - e.y, ax - e.x), life: 9, dmg: T.torpDmg, from: { x: e.x, y: e.y } });
+      s.torps.push({ id: nextId++, owner: 'enemy', x: e.x, y: e.y, h: Math.atan2(ay - e.y, ax - e.x), life: 14, dmg: T.torpDmg, from: { x: e.x, y: e.y } });
       addLog(s, `${e.name}: torpedo launched`);
     }
     if (T.beam && s.t >= e.beamAt && dist(e, ship) < 500) {
@@ -406,7 +416,7 @@ export function step(s, dt) {
         else { damageEnemy(s, e, 35); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6 }); }
       }
     } else {
-      p.x += Math.cos(p.h) * 130 * dt; p.y += Math.sin(p.h) * 130 * dt;
+      p.x += Math.cos(p.h) * ENEMY_TORP_SPEED * dt; p.y += Math.sin(p.h) * ENEMY_TORP_SPEED * dt;
       if (dist(p, ship) < 28) {
         p.life = 0;
         if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); }
@@ -428,7 +438,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert,
+    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, k: { torpSpeed: ENEMY_TORP_SPEED },
     ship: { x: r0(ship.x), y: r0(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r0(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,
@@ -440,7 +450,7 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
     torps: s.torps.map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r0(p.x), y: r0(p.y), h: r1(p.h) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),
     debris: s.debris,

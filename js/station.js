@@ -12,7 +12,7 @@ const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
 
 const HOWTO = {
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
-    'You only see blips and debris. Ask Science what things are. Torpedoes show up just 2 seconds out, so dodge when Science calls them.',
+    'You only see blips and debris. Ask Science what things are. Torpedoes show up just 2 seconds out, so listen for Science. Evasive lasts 2 seconds: hit it as the torpedo arrives.',
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
   tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
@@ -21,7 +21,7 @@ const HOWTO = {
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "Send repair teams to fires and damaged systems. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
-    'Watch the red strip for incoming torpedoes and call them out so Helm can dodge. Answer hails when they come in.',
+    'Watch the warning strip. Amber means an enemy is arming a torpedo, red means one is on the way. Keep callouts short: "Torpedo, 4 seconds!" Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
 
@@ -196,7 +196,7 @@ const BUILD = {
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
         if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 650, blipsOnly: true, torpRange: 260, grid: true }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv); drawTactical(ctx, W, H, v, { scale: (W / 2) / 650, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
     };
   },
 
@@ -322,11 +322,14 @@ const BUILD = {
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }
-        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / 130).sort((a, b) => a - b);
+        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / s.k.torpSpeed).sort((a, b) => a - b);
+        const arming = s.enemies.filter((e) => e.arming);
         // Fixed-size strip: changes color and text, never height, so buttons below stay put.
         const w = $('warn');
         w.classList.toggle('hot', incoming.length > 0);
-        w.textContent = incoming.length ? `INCOMING TORPEDO ${Math.max(0, incoming[0]).toFixed(0)}s${incoming.length > 1 ? ` (+${incoming.length - 1} more)` : ''}` : 'No incoming fire';
+        w.classList.toggle('warm', !incoming.length && arming.length > 0);
+        w.textContent = incoming.length ? `INCOMING TORPEDO ${Math.max(0, incoming[0]).toFixed(0)}s${incoming.length > 1 ? ` (+${incoming.length - 1} more)` : ''}`
+          : arming.length ? `${arming[0].scanned ? arming[0].name : 'Enemy'} arming torpedo…` : 'No incoming fire';
         if (incoming.length > lastIncoming && navigator.vibrate) navigator.vibrate([80, 60, 80]);
         lastIncoming = incoming.length;
         const rl = s.relay, relayRow = rl ? (() => { const r = range(s, rl), inR = r <= s.sci.range;
