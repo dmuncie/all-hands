@@ -18,7 +18,7 @@ export const TYPES = {
   raider: { name: 'Corsair Raider', shield: 100, hull: 100, speed: 85, orbitR: 380, orbitW: 0.22, torp: [10, 14], torpDmg: 20, dodge: 0.25 },
   interceptor: { name: 'Corsair Interceptor', shield: 60, hull: 60, speed: 130, orbitR: 300, orbitW: 0.4, torp: [9, 12], torpDmg: 12, dodge: 0.4 },
   cruiser: { name: 'Corsair Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
-  platform: { name: 'Mine Platform', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
+  platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
 };
 
 export function newGame(mode = 'free') {
@@ -50,7 +50,8 @@ export function newPlot() {
   return { target: [0, 1, 2].map(() => Math.floor(rand(0, 10))), dials: [0, 1, 2].map(() => Math.floor(rand(0, 10))), ready: false };
 }
 
-// opts: { x, y } or { range } around the ship; dormant (no move or fire), hidden (not on screens until detected)
+// opts: { x, y } or { range } around the ship; dormant (no move or fire), hidden (not on screens until detected),
+// cloaked (hidden and sensors can't find it; only the mission reveals it)
 export function spawnEnemy(s, type, opts = {}) {
   const T = TYPES[type];
   let x = opts.x, y = opts.y;
@@ -61,7 +62,7 @@ export function spawnEnemy(s, type, opts = {}) {
     freq: FREQS[Math.floor(rand(0, 3))], scanned: false, scanProg: 0,
     orbitAng: Math.atan2(y - s.ship.y, x - s.ship.x), orbitDir: Math.random() < 0.5 ? 1 : -1,
     fireAt: s.t + rand(4, 7), beamAt: s.t + 3, lastHit: -99, dead: false, respawnAt: 0,
-    dormant: !!opts.dormant, hidden: !!opts.hidden, passive: false, fleeing: false,
+    dormant: !!opts.dormant, hidden: !!opts.hidden || !!opts.cloaked, cloaked: !!opts.cloaked, passive: false, fleeing: false,
   };
   s.enemies.push(e);
   return e;
@@ -361,7 +362,7 @@ export function step(s, dt) {
     if (scanning.scanProg >= 1) { scanning.scanned = true; addLog(s, `Scan complete: ${scanning.name} shield frequency ${scanning.freq}`); }
   }
   // hidden contacts show up once inside sensor range
-  for (const e of s.enemies) if (e.hidden && !e.dead && dist(ship, e) <= range * 0.9) { e.hidden = false; addLog(s, 'Science: contact hiding in the debris!'); }
+  for (const e of s.enemies) if (e.hidden && !e.cloaked && !e.dead && dist(ship, e) <= range * 0.9) { e.hidden = false; addLog(s, 'Science: contact hiding in the debris!'); }
 
   // free play respawns
   if (s.mode === 'free') {

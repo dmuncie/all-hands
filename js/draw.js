@@ -144,12 +144,16 @@ export function drawForward(ctx, W, H, v, t) {
   if (v.relay) add(v.relay, 'relay');
   things.sort((a, b) => b.r - a.r);
   for (const { o, kind, d, r } of things) {
-    const x = W / 2 + (d / (fov / 2)) * W / 2, bob = Math.sin(t * 1.3 + r) * 8, y = H / 2 + bob;
+    // Static objects sit still. Each rock gets a fixed height (from its position) so the field has depth,
+    // and spreads away from the horizon as it gets closer. Only ships drift, slowly, on their own clock.
     const near = 9000 / Math.max(r, 60);
+    const elev = kind === 'rock' ? ((Math.abs(Math.sin(o.x * 12.9898 + o.y * 78.233) * 43758.5453) % 1) * 2 - 1) : 0; // -1..1, fixed per rock
+    const drift = kind === 'enemy' ? Math.sin(t * 0.7 + (o.id || 0)) * 4 : 0;
+    const x = W / 2 + (d / (fov / 2)) * W / 2, y = Math.max(-H, Math.min(2 * H, H / 2 + elev * near * 6 + drift));
     if (kind === 'enemy') {
       const size = Math.max(14, near * ({ raider: 3, interceptor: 2.2, cruiser: 6.5, platform: 3 }[o.type] || 3));
       drawEnemy(ctx, x, y, (o.h - ship.h) - Math.PI / 2, o.type, size, { t, passive: o.passive });
-    } else if (kind === 'rock') drawDebris(ctx, x, y + bob * 2, o, Math.max(3, near * o.r / 14), t);
+    } else if (kind === 'rock') drawDebris(ctx, x, y, o, Math.max(3, near * o.r / 14), t);
     else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, dockOpen: v.dock && v.dock.allowed });
   }
   for (const f of v.fx || []) if (f.k === 'beam') {

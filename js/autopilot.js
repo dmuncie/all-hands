@@ -145,11 +145,11 @@ const BOTS = {
     if (!docking && !s.dock.docked && !s.shields.up) act(s, 'tactical', 'shields', true);
     if (b === 'escape' || !foes.length) return;
 
-    // While docked we can't turn, so the mine platform is the priority and torpedoes are the answer.
+    // While docked we can't turn, so the stealth sentry is the priority and torpedoes are the answer.
     const plat = foes.find((e) => e.type === 'platform');
     if ((s.dock.docked || s.dock.prog > 0) && plat && s.tac.lock !== plat.id && dist(s.ship, plat) <= LOCK_RANGE) {
       act(s, 'tactical', 'lock', plat.id);
-      say('helm', 'plat', 'Tactical (autopilot): targeting the mine platform with torpedoes');
+      say('helm', 'plat', 'Tactical (autopilot): targeting the stealth sentry with torpedoes');
     }
     let target = foes.find((e) => e.id === s.tac.lock);
     if (!target) {

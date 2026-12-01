@@ -71,14 +71,14 @@ function arrive(s) {
     if (s.debris.some((o) => Math.hypot(o.x - d.x, o.y - d.y) < o.r + d.r + 110)) continue;
     s.debris.push(d);
   }
-  // Ambushers hide in the debris near the relay; a mine platform waits behind it.
+  // Ambushers hide in the debris near the relay; a cloaked sentry waits behind it and only shows itself once we dock.
   // They wait past the debris, so the fight starts in open space once Helm clears the rocks.
   m.ambushers = [
     spawnEnemy(s, 'raider', { x: -460, y: -1680, dormant: true, hidden: true }).id,
     spawnEnemy(s, 'raider', { x: 320, y: -1920, dormant: true, hidden: true }).id,
     spawnEnemy(s, 'interceptor', { x: 520, y: -1520, dormant: true, hidden: true }).id,
   ];
-  m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, hidden: true }).id;
+  m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, cloaked: true }).id;
   m.jumpAllowed = false;
   setBeat(s, 'arrive', 'Reach Kessa Relay through the debris. Science: scan the relay for survivors.');
   flash(s, 'ARRIVED: KESSA RELAY');
@@ -147,18 +147,24 @@ export function missionStep(s, dt) {
       const plat = byId(m.platform);
       if (!m.platformAwake && (s.dock.prog > 0 || s.dock.docked)) {
         m.platformAwake = true;
-        if (plat && !plat.dead) { plat.dormant = false; plat.hidden = false; plat.fireAt = s.t + 4; addLog(s, 'Mine platform activated behind the relay!'); flash(s, 'MINE PLATFORM ACTIVE'); }
+        if (plat && !plat.dead) { plat.dormant = false; plat.hidden = false; plat.cloaked = false; plat.fireAt = s.t + 4; addLog(s, 'Stealth sentry decloaking behind the relay!'); flash(s, 'STEALTH SENTRY DECLOAKING'); }
       }
       if (s.dock.docked) {
         s.dock.transfer = Math.min(1, s.dock.transfer + dt / 45);
-        m.objective = `Hold position. Transferring survivors: ${Math.round(s.dock.transfer * 100)}%`;
+        // Spell out the choice: tank it docked with shields down, or break off and fight. Progress is kept.
+        const sentryUp = plat && !plat.dead && m.platformAwake;
+        m.objective = sentryUp
+          ? `Transfer ${Math.round(s.dock.transfer * 100)}%. Stay docked and take the hits, or break off and fight. Progress is kept.`
+          : `Hold position. Transferring survivors: ${Math.round(s.dock.transfer * 100)}%`;
         if (s.dock.transfer >= 1) {
           s.stats.survivors = s.relay.lifeSigns;
           s.dock.docked = false; s.dock.prog = 0;
           addLog(s, `All ${s.relay.lifeSigns} survivors aboard. Undocking`);
           startEscape(s);
         }
-      } else if (s.dock.transfer > 0) m.objective = `Dock again to finish the transfer (${Math.round(s.dock.transfer * 100)}% done). Shields down, speed under 5.`;
+      } else if (s.dock.transfer > 0) m.objective = plat && !plat.dead && m.platformAwake
+        ? `Transfer paused at ${Math.round(s.dock.transfer * 100)}%. Kill the sentry or redock (shields down, speed under 5).`
+        : `Dock again to finish the transfer (${Math.round(s.dock.transfer * 100)}% done). Shields down, speed under 5.`;
       break;
     }
   }
