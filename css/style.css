@@ -246,3 +246,16 @@ body.in-station { overflow: hidden; touch-action: manipulation; }
 .fb input { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
 .fb .grid2 { margin-top: 8px; } .fb .primary, .fb .secondary { margin-top: 0; }
 .seg button { font-size: 14px; padding: 0 4px; }
+
+/* evade timing */
+.toast.urgent { font-size: 26px; font-weight: 700; padding: 14px 22px; border-width: 2px; background: #3a1418; border-color: var(--bad); }
+.warnbar.now { background: var(--good); color: #04140c; border-color: var(--good); font-weight: 700; }
+.btn.big.on { background: var(--good); color: #04140c; border-color: var(--good); }
+
+/* main screen: crew panel and incoming alert */
+.crewpanel { position: absolute; right: 16px; top: 16px; width: min(380px, 28%); display: grid; gap: 4px; z-index: 3; pointer-events: none; }
+.crewpanel .cr { background: rgba(15, 22, 34, .85); border-left: 4px solid var(--rc); border-radius: 0 8px 8px 0; padding: 5px 10px; font-size: 16px; line-height: 1.3; display: flex; flex-direction: column; transition: opacity .6s; }
+.crewpanel .cr b { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--rc); }
+.crewpanel .cr span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crewpanel .cr.old { opacity: .45; }
+.stat.inc { color: var(--bad); font-weight: 700; letter-spacing: .06em; }

@@ -38,7 +38,7 @@ export function newGame(mode = 'free') {
     enemies: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
     dock: { prog: 0, docked: false, transfer: 0 },
     comms: null, mission: null,
-    log: [], events: [],
+    log: [], events: [], crew: {},
     stats: { hits: 0, fires: 0, kills: 0, dodged: 0, survivors: 0, surrendered: null },
   };
   if (mode === 'mission1') missionStart(s);
@@ -67,6 +67,13 @@ export function spawnEnemy(s, type, opts = {}) {
   return e;
 }
 
+// What each station did last, for the crew panel on the main screen. Small, continuous inputs
+// (steering, sliders) don't push a bigger action off the panel for a few seconds.
+export function did(s, role, text, minor) {
+  const cur = s.crew[role];
+  if (minor && cur && !cur.minor && s.t - cur.t < 4) return;
+  s.crew[role] = { text, t: s.t, minor: !!minor };
+}
 export function addLog(s, text) { s.log.push({ t: s.t, text }); if (s.log.length > 6) s.log.shift(); }
 export function tell(s, role, text) { s.events.push({ role, text }); }
 
@@ -78,7 +85,10 @@ export const sensorRange = (s) => 300 + 100 * eff(s, 'sensors');
 export const BEAM_RANGE = 520, LOCK_RANGE = 700, DOCK_SPEED = 5;
 // Enemy torpedo pacing. Built around people talking: Science sees the wind-up (ARM)
 // and the launch, says it out loud, and Helm still has time to react.
-export const ENEMY_TORP_SPEED = 75, TORP_ARM = 2, TORP_SPACING = 5, EVADE_TIME = 2;
+// Evasive only works in a short window, so Helm (who can't see torpedoes) needs Science to count it in.
+export const ENEMY_TORP_SPEED = 75, TORP_ARM = 2, TORP_SPACING = 5, EVADE_TIME = 1.2, EVADE_COOLDOWN = 4;
+export const TORP_HIT_R = 28; // a torpedo hits when it gets this close
+export const CREW_ROLES = ['helm', 'tactical', 'engineering', 'science'];
 const liveEnemy = (s, id) => s.enemies.find((x) => x.id === id && !x.dead && !x.hidden);
 
 // --------------------------------------------------------------- inputs
@@ -93,40 +103,40 @@ export function applyInput(s, role, a, v) {
   if (!ALLOWED[role] || !ALLOWED[role].includes(a) || s.over) return;
   const ship = s.ship;
   switch (a) {
-    case 'turn': if (!s.dock.docked) ship.turn = clamp(Number(v) || 0, -1, 1); break;
+    case 'turn': if (!s.dock.docked) { ship.turn = clamp(Number(v) || 0, -1, 1); if (ship.turn) did(s, role, ship.turn < 0 ? 'Turning to port' : 'Turning to starboard', true); } break;
     case 'throttle':
-      ship.throttle = clamp(Number(v) || 0, 0, 1);
+      ship.throttle = clamp(Number(v) || 0, 0, 1); did(s, role, `Throttle ${Math.round(ship.throttle * 100)}%`, true);
       if (s.dock.docked && ship.throttle > 0.05) undock(s, 'Helm pulled away from the relay');
       break;
     case 'evade':
       if (s.dock.docked) { tell(s, role, "Can't evade while docked"); break; }
       if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evasive not ready'); break; }
-      ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + 8; addLog(s, 'Helm: evasive maneuvers!'); break;
+      ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + EVADE_COOLDOWN; addLog(s, 'Helm: evasive maneuvers!'); did(s, role, 'Evasive maneuvers!'); break;
     case 'jump':
       if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
       if (s.dock.docked) { tell(s, role, 'Undock first'); break; }
       if (s.mission && !s.mission.jumpAllowed) { tell(s, role, 'Fleet orders: no jump yet'); break; }
       if (!s.sci.plot.ready) { tell(s, role, 'No coordinates. Ask Science'); break; }
       if (eff(s, 'engines') < 3) { tell(s, role, 'Need Engines at 3+. Ask Engineering'); break; }
-      ship.spoolUntil = s.t + 20; addLog(s, 'Jump drive spooling: 20 seconds'); break;
+      ship.spoolUntil = s.t + 20; addLog(s, 'Jump drive spooling: 20 seconds'); did(s, role, 'Jump drive spooling'); break;
     case 'lock': {
       const e = liveEnemy(s, v);
-      s.tac.lock = e ? e.id : null; s.tac.lockProg = 0; break;
+      s.tac.lock = e ? e.id : null; s.tac.lockProg = 0; if (e) did(s, role, `Locking on ${e.scanned ? e.name : 'contact ' + e.id}`); break;
     }
-    case 'freq': if (FREQS.includes(v)) s.tac.freq = v; break;
+    case 'freq': if (FREQS.includes(v)) { s.tac.freq = v; did(s, role, `Beams to frequency ${v}`, true); } break;
     case 'fireBeam': fireBeam(s); break;
     case 'loadTube': {
       const tube = s.tac.tubes[v];
       if (!tube || tube.state !== 'empty') break;
       if (s.tac.torps <= 0) { tell(s, 'tactical', 'Out of torpedoes'); break; }
-      s.tac.torps--; tube.state = 'loading'; tube.prog = 0; break;
+      s.tac.torps--; tube.state = 'loading'; tube.prog = 0; did(s, role, `Loading tube ${Number(v) + 1}`, true); break;
     }
     case 'fireTube': fireTube(s, v); break;
     case 'shields':
-      s.shields.up = !!v; addLog(s, v ? 'Shields up' : 'Shields DOWN');
+      s.shields.up = !!v; addLog(s, v ? 'Shields up' : 'Shields DOWN'); did(s, role, v ? 'Shields up' : 'Shields down');
       if (v && s.dock.docked) undock(s, 'Shields raised. Docking clamps released');
       break;
-    case 'alert': s.alert = v === 'red' ? 'red' : 'normal'; break;
+    case 'alert': s.alert = v === 'red' ? 'red' : 'normal'; did(s, role, s.alert === 'red' ? 'Red alert' : 'Stood down from red alert'); break;
     case 'power': {
       const { sys, value, delta } = v || {};
       if (!SYSTEMS.includes(sys)) break;
@@ -135,23 +145,24 @@ export function applyInput(s, role, a, v) {
       const want = clamp(Math.round(raw), 0, maxPips(s, sys));
       const others = SYSTEMS.reduce((n, k) => n + (k === sys ? 0 : s.power[k]), 0);
       if (others + want > REACTOR) { tell(s, role, 'No spare power. Take it from another system'); break; }
-      s.power[sys] = want; break;
+      const was = s.power[sys]; s.power[sys] = want;
+      if (want !== was) did(s, role, `Power ${want > was ? 'to' : 'from'} ${sys} (now ${want})`, true); break;
     }
     case 'team': {
       const { i, sys } = v || {};
       if (i !== 0 && i !== 1) break;
-      s.teams[i] = SYSTEMS.includes(sys) ? sys : null; break;
+      s.teams[i] = SYSTEMS.includes(sys) ? sys : null; did(s, role, s.teams[i] ? `Fix ${i + 1} repairing ${sys}` : `Fix ${i + 1} standing by`); break;
     }
     case 'coolant':
       if (!SYSTEMS.includes(v)) break;
       if (s.coolant.charges <= 0) { tell(s, role, 'No coolant left. Recharging'); break; }
       s.coolant.charges--; if (!s.coolant.nextAt) s.coolant.nextAt = s.t + 60;
-      s.sys[v].heat = 0; break;
+      s.sys[v].heat = 0; did(s, role, `Coolant on ${v}`); break;
     case 'scan': {
-      if (v === 'RELAY' && s.relay && !s.relay.scanned) { s.sci.scan = 'RELAY'; break; }
-      const e = liveEnemy(s, v); s.sci.scan = e ? e.id : null; break;
+      if (v === 'RELAY' && s.relay && !s.relay.scanned) { if (s.sci.scan !== 'RELAY') did(s, role, 'Scanning the relay', true); s.sci.scan = 'RELAY'; break; }
+      const e = liveEnemy(s, v); if (e && s.sci.scan !== e.id) did(s, role, `Scanning ${e.scanned ? e.name : 'contact ' + e.id}`, true); s.sci.scan = e ? e.id : null; break;
     }
-    case 'screen': if (['tactical', 'long', 'forward'].includes(v)) s.sci.screen = v; break;
+    case 'screen': if (['tactical', 'long', 'forward'].includes(v)) { s.sci.screen = v; did(s, role, `Main screen: ${v === 'long' ? 'long range' : v}`); } break;
     case 'dial': {
       const { i, value, delta } = v || {};
       if (!(i >= 0 && i <= 2)) break;
@@ -159,12 +170,13 @@ export function applyInput(s, role, a, v) {
       s.sci.plot.dials[i] = ((Math.round(raw) % 10) + 10) % 10;
       const p = s.sci.plot, was = p.ready;
       p.ready = p.dials.every((d, j) => d === p.target[j]);
-      if (p.ready && !was) addLog(s, 'Science: jump coordinates plotted');
+      did(s, role, 'Plotting a jump', true);
+      if (p.ready && !was) { addLog(s, 'Science: jump coordinates plotted'); did(s, role, 'Jump coordinates plotted'); }
       break;
     }
     case 'comms': {
       if (!s.comms || !s.comms.options.some((o) => o.id === v)) break;
-      const c = s.comms; s.comms = null;
+      const c = s.comms; s.comms = null; did(s, role, `Answered hail: ${(c.options.find((o) => o.id === v) || {}).label || v}`);
       missionOnComms(s, c, v);
       break;
     }
@@ -183,7 +195,7 @@ function fireBeam(s) {
   if (tac.beamCharge < 100) return tell(s, 'tactical', 'Beams charging');
   if (dist(s.ship, e) > BEAM_RANGE) return tell(s, 'tactical', 'Out of range. Ask Helm to close');
   if (Math.abs(angDiff(s.ship.h, bearing(s.ship, e))) > Math.PI / 4) return tell(s, 'tactical', 'Target outside firing arc. Ask Helm to turn');
-  tac.beamCharge = 0;
+  tac.beamCharge = 0; did(s, 'tactical', `Firing beams at ${e.scanned ? e.name : 'contact ' + e.id}`);
   const match = tac.freq === e.freq;
   damageEnemy(s, e, match ? 40 : 20);
   s.fx.push({ k: 'beam', x1: s.ship.x, y1: s.ship.y, x2: e.x, y2: e.y, until: s.t + 0.35 });
@@ -197,7 +209,7 @@ function fireTube(s, i) {
   if (e.passive) return tell(s, 'tactical', "Hold fire: they're surrendering. The Captain decides first");
   tube.state = 'empty'; tube.prog = 0;
   s.torps.push({ id: nextId++, owner: 'ship', target: e.id, x: s.ship.x, y: s.ship.y, h: s.ship.h, life: 9, dodge: Math.random() < TYPES[e.type].dodge });
-  addLog(s, 'Torpedo away');
+  addLog(s, 'Torpedo away'); did(s, 'tactical', 'Torpedo away!');
 }
 
 export function damageEnemy(s, e, dmg) {
@@ -422,10 +434,14 @@ export function step(s, dt) {
       }
     } else {
       p.x += Math.cos(p.h) * ENEMY_TORP_SPEED * dt; p.y += Math.sin(p.h) * ENEMY_TORP_SPEED * dt;
-      if (dist(p, ship) < 28) {
+      if (dist(p, ship) < TORP_HIT_R) {
         p.life = 0;
-        if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); }
-        else { damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 }); }
+        if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); tell(s, 'helm', 'Dodged!'); }
+        else {
+          damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 });
+          // Teach the timing: an evade that ran out just before the hit was too early.
+          if (ship.evadeUntil && s.t - ship.evadeUntil < 1.5) tell(s, 'helm', 'Evasive was too early. Hit it on "1"');
+        }
       }
     }
   }
@@ -443,7 +459,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED },
+    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R },
     ship: { x: r0(ship.x), y: r0(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r0(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,

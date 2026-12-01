@@ -13,7 +13,7 @@ const WRENCH = '<svg class="wr" viewBox="0 0 24 24" aria-hidden="true"><path fil
 
 const HOWTO = {
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
-    'You only see blips and debris. Ask Science what things are. Torpedoes show up just 2 seconds out, so listen for Science. Evasive lasts 2 seconds: hit it as the torpedo arrives.',
+    'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evasive on "1". Too early and it wears off before the hit.',
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
   tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
@@ -22,7 +22,7 @@ const HOWTO = {
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
-    'Watch the warning strip. Amber means an enemy is arming a torpedo, red means one is on the way. Keep callouts short: "Torpedo, 4 seconds!" Answer hails when they come in.',
+    'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evasive on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
 
@@ -182,8 +182,10 @@ export function startStation(app, code, role, onExit) {
   function toast(text) {
     let el = document.querySelector('.toast');
     if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
-    el.textContent = text; el.style.setProperty('--role', info.color); el.classList.remove('hidden');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    // A leading '!' marks a split-second cue (the bot's countdown): big, loud, short.
+    const urgent = text[0] === '!'; if (urgent) text = text.slice(1);
+    el.textContent = text; el.style.setProperty('--role', info.color); el.classList.remove('hidden'); el.classList.toggle('urgent', urgent);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), urgent ? 1100 : 2200);
     if (navigator.vibrate) navigator.vibrate(60);
   }
 
@@ -252,12 +254,13 @@ const BUILD = {
         $('dockline').innerHTML = d.docked ? '<span class="ok">DOCKED. Hold still. Throttle up to break away.</span>'
           : d.allowed ? `Dock: <b>${Math.max(0, d.dist - 55)} m</b> out · speed <span class="${s.ship.v < 5 ? 'ok' : 'no'}">${s.ship.v}</span> (under 5) · shields <span class="${s.shields.up ? 'no' : 'ok'}">${s.shields.up ? 'UP' : 'down'}</span>${d.prog > 0 ? ` · clamps ${Math.round(d.prog * 100)}%` : ''}`
           : '';
-        $('evade').textContent = s.ship.evading ? 'EVADING' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
+        $('evade').textContent = s.ship.evading ? 'EVADING!' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
+        $('evade').classList.toggle('on', !!s.ship.evading);
         $('evade').disabled = s.ship.evadeIn > 0 && !s.ship.evading;
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
         if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (Math.min(W, H) / 2) / 520, blipsOnly: true, torpRange: 2 * ((v.k && v.k.torpSpeed) || 75), grid: true }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (Math.min(W, H) / 2) / 520, blipsOnly: true, hideEnemyTorps: true, grid: true }); },
     };
   },
 
@@ -410,13 +413,16 @@ const BUILD = {
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }
-        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => Math.hypot(p.x - s.ship.x, p.y - s.ship.y) / s.k.torpSpeed).sort((a, b) => a - b);
+        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => (Math.hypot(p.x - s.ship.x, p.y - s.ship.y) - s.k.hitR) / s.k.torpSpeed).sort((a, b) => a - b);
         const arming = s.enemies.filter((e) => e.arming);
         // Fixed-size strip: changes color and text, never height, so buttons below stay put.
         const w = $('warn');
-        w.classList.toggle('hot', incoming.length > 0);
+        // Countdown for Science to read out loud. NOW lines up with Helm's evasive window.
+        const now = incoming.length && incoming[0] <= s.k.evade;
+        w.classList.toggle('hot', incoming.length > 0 && !now);
+        w.classList.toggle('now', !!now);
         w.classList.toggle('warm', !incoming.length && arming.length > 0);
-        w.textContent = incoming.length ? `INCOMING TORPEDO ${Math.max(0, incoming[0]).toFixed(0)}s${incoming.length > 1 ? ` (+${incoming.length - 1} more)` : ''}`
+        w.textContent = incoming.length ? (now ? '1 · EVADE NOW!' : `TORPEDO ${Math.ceil(incoming[0] - s.k.evade) + 1}`) + (incoming.length > 1 ? `  (+${incoming.length - 1} more)` : '')
           : arming.length ? `${arming[0].scanned ? arming[0].name : 'Enemy'} arming torpedo…` : 'No incoming fire';
         if (incoming.length > lastIncoming && navigator.vibrate) navigator.vibrate([80, 60, 80]);
         lastIncoming = incoming.length;

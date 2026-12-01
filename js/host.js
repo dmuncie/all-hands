@@ -16,12 +16,14 @@ export function startHost(app) {
         <div class="stat"><b>Shields</b><span id="h-sh">70 / 70</span></div>
         <div class="stat"><b>Power</b><span id="h-pw">3 3 3 3</span></div>
         <div class="stat"><b>Speed</b><span id="h-sp">0</span></div>
+        <div class="stat inc" id="h-inc"></div>
         <div class="stat" id="h-alert"></div>
         <div class="code">Room <b id="h-code">····</b> · <span id="h-players">0</span>/4 aboard · <span id="h-time">0:00</span></div>
       </div>
       <div class="view" id="view">
         <canvas id="screen"></canvas>
         <div class="log" id="log"></div>
+        <div class="crewpanel hidden" id="crew"></div>
         <div class="lobby" id="lobby"><div class="lobby-inner">
           <div class="qr" id="qr"></div>
           <div>
@@ -185,13 +187,25 @@ export function startHost(app) {
 
   // ---- render loop
   const canvas = $('screen');
+  let crewHtml = '';
   function frame() {
     const { ctx, W, H } = fitCanvas(canvas);
     const v = snapshot(game);
     v.fx = game.fx; // full-precision effects on the TV
     const mode = game.sci.screen;
     if (mode === 'forward') drawForward(ctx, W, H, v, performance.now() / 1000);
-    else drawTactical(ctx, W, H, v, { simT: game.t, scale: mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250, labels: true, grid: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    else drawTactical(ctx, W, H, v, { simT: game.t, scale: mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    // Torpedoes are Science's to call, so the main screen only says they're coming, not when they'll land.
+    const inc = v.torps.filter((p) => p.o === 'e').length;
+    $('h-inc').textContent = inc ? `INCOMING TORPEDO${inc > 1 ? 'S x' + inc : ''}` : '';
+    // Crew panel: the last thing each station did. Fixed rows, so nothing jumps around.
+    $('crew').classList.toggle('hidden', !running || !!game.over);
+    if (running) {
+      const bots = autoRoles();
+      const html = ROLES.map((r) => { const c = game.crew[r], old = !c || game.t - c.t > 8;
+        return `<div class="cr ${old ? 'old' : ''}" style="--rc:var(--${r})"><b>${ROLE_NAMES[r]}${bots.includes(r) ? ' (bot)' : ''}</b><span>${c ? escapeHtml(c.text) : '…'}</span></div>`; }).join('');
+      if (html !== crewHtml) { crewHtml = html; $('crew').innerHTML = html; }
+    }
     $('h-hull').textContent = v.hull;
     $('h-sh').textContent = v.shields.up ? `${v.shields.front} / ${v.shields.aft}` : 'DOWN';
     $('h-pw').textContent = SYSTEMS.map((k) => v.sys[k].off ? 'X' : v.power[k]).join(' ');

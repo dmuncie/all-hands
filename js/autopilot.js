@@ -2,7 +2,24 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, dist, bearing, angDiff, tell, addLog } from './sim.js';
+
+// Bot Science counts torpedoes in for a human Helm: "3", "2", "1, EVADE NOW", timed to the evasive window.
+function countdown(s, mem) {
+  for (const p of s.torps) {
+    if (p.owner !== 'enemy') continue;
+    const left = (dist(p, s.ship) - TORP_HIT_R) / ENEMY_TORP_SPEED - EVADE_TIME;
+    // "1" lands as the window opens, so Helm can press on it.
+    for (const n of [3, 2, 1]) {
+      const key = `cd-${p.id}-${n}`;
+      if (left <= n - 1 && left > n - 1.9 && !mem.told.has(key)) {
+        mem.told.add(key);
+        if (!mem.told.has('cd-intro-' + p.id)) { mem.told.add('cd-intro-' + p.id); if (n === 3) { tell(s, 'helm', '!Science (autopilot): torpedo! 3…'); continue; } }
+        tell(s, 'helm', n > 1 ? `!${n}…` : '!1, EVADE NOW!');
+      }
+    }
+  }
+}
 
 const ROLE_NAME = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science' };
 // Seconds between decisions per station: slow enough to feel human.
@@ -32,6 +49,7 @@ export function createAutopilot() {
 
   const tick = function (s, autoRoles, humans) {
     if (s.over || !autoRoles.length) return;
+    if (autoRoles.includes('science') && humans.includes('helm')) countdown(s, mem);
     for (const role of autoRoles) {
       if ((mem.next[role] || 0) > s.t) continue;
       mem.next[role] = s.t + PACE[role] * (0.8 + Math.random() * 0.4);
@@ -68,7 +86,7 @@ const BOTS = {
     // Dodge when a torpedo is about 1 second out (inside the 2 second evasive window); miss about 1 in 4 on purpose.
     for (const p of s.torps) {
       if (p.owner !== 'enemy' || mem.evaded.has(p.id)) continue;
-      if (dist(p, ship) / ENEMY_TORP_SPEED < EVADE_TIME * 0.55) {
+      if ((dist(p, ship) - TORP_HIT_R) / ENEMY_TORP_SPEED < EVADE_TIME * 0.55) {
         mem.evaded.add(p.id);
         if (Math.random() < 0.75 && s.t >= ship.evadeReadyAt && !s.dock.docked) act(s, 'helm', 'evade');
       }
@@ -171,10 +189,7 @@ const BOTS = {
         if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', 'accept');
       }
     }
-    // Torpedo callouts for a human Helm.
-    for (const p of s.torps) {
-      if (p.owner === 'enemy') say('helm', 'torp-' + p.id, `Science (autopilot): torpedo, ${Math.max(1, Math.round(dist(p, ship) / ENEMY_TORP_SPEED))} seconds!`);
-    }
+    // Torpedo countdown for a human Helm runs every tick (see countdown), not at bot pace.
     for (const e of s.enemies) if (e.armed && !e.dead && !e.hidden) say('helm', 'arm-' + e.id + '-' + Math.round(e.fireAt), `Science (autopilot): ${e.scanned ? e.name : 'enemy'} arming a torpedo`);
     // Scanning: the relay while approaching it, otherwise the nearest unscanned enemy.
     const range = sensorRange(s);

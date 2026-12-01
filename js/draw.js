@@ -73,12 +73,14 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
   }
   for (const p of v.torps || []) {
+    if (opt.hideEnemyTorps && p.o === 'e') continue;
     if (opt.torpRange != null && p.o === 'e' && Math.hypot(p.x - ship.x, p.y - ship.y) > opt.torpRange) continue;
     const [x, y] = P(p); ctx.fillStyle = p.o === 'e' ? '#ffb347' : '#5cc8ff';
     ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
     if (opt.labels && p.o === 'e') {
-      const eta = Math.hypot(p.x - ship.x, p.y - ship.y) / ((v.k && v.k.torpSpeed) || 75);
-      ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(eta.toFixed(0) + 's', x + 7, y - 6);
+      // Same count as Science's strip: 3, 2, then 1 when Helm should hit Evasive.
+      const k = v.k || {}, left = (Math.hypot(p.x - ship.x, p.y - ship.y) - (k.hitR || 28)) / (k.torpSpeed || 75) - (k.evade || 1.2);
+      ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(left <= 0 ? 'NOW' : String(Math.ceil(left) + 1), x + 7, y - 6);
     }
   }
   // debris and the relay: everyone sees these, Helm needs them most
