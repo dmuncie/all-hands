@@ -2,7 +2,7 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, dist, bearing, angDiff, tell, addLog } from './sim.js';
 
 // Bot Science counts torpedoes in for a human Helm: "3", "2", "1, EVADE NOW", timed to the evasive window.
 function countdown(s, mem) {
@@ -47,8 +47,22 @@ export function createAutopilot() {
   // Forget what we last sent for a station, so a bot picking a seat back up re-sends everything.
   const reset = (role) => { for (const k of Object.keys(mem.sent)) if (k.startsWith(role)) delete mem.sent[k]; mem.next[role] = 0; };
 
+  // Bot Tactical calls out shield levels and bot Engineering calls out hull, since the main screen
+  // no longer shows the numbers. Each level is called once on the way down, re-armed on recovery.
+  const levels = (s, key, pct, role, text) => {
+    for (const L of [75, 50, 25]) {
+      const k = `${key}-${L}`;
+      if (pct <= L && !mem.told.has(k)) { mem.told.add(k); addLog(s, text(L)); const t = text(L).replace(/^.*?: /, ''); did(s, role, t[0].toUpperCase() + t.slice(1)); }
+      else if (pct >= L + 10) mem.told.delete(k);
+    }
+  };
   const tick = function (s, autoRoles, humans) {
     if (s.over || !autoRoles.length) return;
+    if (autoRoles.includes('tactical') && s.shields.up) {
+      const m = shieldMax(s), f = (s.shields.front / m) * 100, a = (s.shields.aft / m) * 100, low = f < a ? 'front' : 'aft';
+      levels(s, 'sh', Math.min(f, a), 'tactical', (L) => `Tactical (autopilot): ${low} shields at ${L}%`);
+    }
+    if (autoRoles.includes('engineering')) levels(s, 'hull', s.hull, 'engineering', (L) => `Engineering (autopilot): hull at ${L}%`);
     if (autoRoles.includes('science') && humans.includes('helm')) countdown(s, mem);
     for (const role of autoRoles) {
       if ((mem.next[role] || 0) > s.t) continue;

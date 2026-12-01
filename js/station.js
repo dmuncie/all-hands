@@ -17,7 +17,7 @@ const HOWTO = {
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
   tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
-    'Load and fire torpedoes from 2 tubes. You also raise and drop shields: they must be down to dock.'],
+    'Load and fire torpedoes from 2 tubes. You run the shields: raise and drop them (down to dock), and call out their strength. The main screen doesn\'t show the numbers, so the Captain is counting on you.'],
   engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
@@ -270,6 +270,8 @@ const BUILD = {
       <div class="panel tight"><h3>Beams. Frequency</h3><div class="beamrow"><div class="grid3">${['A', 'B', 'C'].map((f) => `<button class="btn" data-freq="${f}">${f}</button>`).join('')}</div>
         <button class="btn role" id="beam">Fire beams</button></div><div class="bar" style="margin-top:6px"><i id="charge"></i></div></div>
       <div class="panel tight"><h3>Torpedoes: <b id="torps">0</b> in the magazine</h3><div class="grid2" id="tubes"></div></div>
+      <div class="panel tight shieldsum" title="Our shields"><div class="shrow"><span>Front</span><div class="bar"><i id="shf"></i></div><b id="shfp">100%</b></div>
+        <div class="shrow"><span>Aft</span><div class="bar"><i id="sha"></i></div><b id="shap">100%</b></div></div>
       <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>`;
     const $ = (id) => body.querySelector('#' + id);
     for (const b of body.querySelectorAll('[data-freq]')) b.addEventListener('click', () => send('freq', b.dataset.freq));
@@ -298,6 +300,12 @@ const BUILD = {
           : t.state === 'loading' ? `<button class="btn" disabled>Loading ${Math.round(t.prog * 100)}%</button>`
           : `<button class="btn role" data-tube="${i}" data-act="loadTube" ${s.tac.torps ? '' : 'disabled'}>Load tube ${i + 1}</button>`).join(''));
         shieldsUp = s.shields.up; red = s.alert === 'red';
+        // Our shields, as % of max. Tactical reads these out to the Captain.
+        for (const [side, bar, txt] of [['front', 'shf', 'shfp'], ['aft', 'sha', 'shap']]) {
+          const pct = shieldsUp ? Math.round((s.shields[side] / (s.shields.max || 70)) * 100) : 0;
+          $(bar).style.width = pct + '%'; $(bar).className = pct < 30 ? 'lo' : pct < 60 ? 'mid' : '';
+          $(txt).textContent = shieldsUp ? pct + '%' : 'down';
+        }
         $('shields').textContent = shieldsUp ? 'Shields up' : 'Shields DOWN'; $('shields').classList.toggle('on', shieldsUp);
         $('alert').textContent = red ? 'Cancel red alert' : 'Red alert';
       },

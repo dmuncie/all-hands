@@ -259,3 +259,18 @@ body.in-station { overflow: hidden; touch-action: manipulation; }
 .crewpanel .cr span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crewpanel .cr.old { opacity: .45; }
 .stat.inc { color: var(--bad); font-weight: 700; letter-spacing: .06em; }
+
+/* Tactical: our shields */
+.shieldsum { display: grid; gap: 4px; }
+.shrow { display: grid; grid-template-columns: 44px 1fr 46px; align-items: center; gap: 8px; font-size: 14px; color: var(--mute); }
+.shrow b { color: var(--ink); text-align: right; font-size: 15px; }
+.shrow .bar { margin: 0; } .shrow .bar i.mid { background: var(--warn); } .shrow .bar i.lo { background: var(--bad); }
+/* main screen: coarse states and hit shake */
+.hud .band { font-weight: 700; letter-spacing: .06em; } .hud .band.ok { color: var(--good); } .hud .band.warn { color: var(--warn); } .hud .band.bad { color: var(--bad); }
+@keyframes shake { 0%,100% { transform: none; } 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, -2px); } 80% { transform: translate(3px, 3px); } }
+canvas.shake { animation: shake .35s; }
+
+.shieldsum { grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 8px; padding-bottom: 8px; }
+.shrow { grid-template-columns: auto 1fr auto; gap: 6px; font-size: 13px; }
+.shrow b { font-size: 14px; min-width: 38px; }
+.shrow .bar i { background: var(--good); }

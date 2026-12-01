@@ -12,10 +12,8 @@ export function startHost(app) {
   app.innerHTML = `
     <div class="host" id="host">
       <div class="hud">
-        <div class="stat"><b>Hull</b><span id="h-hull">100</span></div>
-        <div class="stat"><b>Shields</b><span id="h-sh">70 / 70</span></div>
-        <div class="stat"><b>Power</b><span id="h-pw">3 3 3 3</span></div>
-        <div class="stat"><b>Speed</b><span id="h-sp">0</span></div>
+        <div class="stat"><b>Hull</b><span id="h-hull" class="band">OK</span></div>
+        <div class="stat"><b>Shields</b><span id="h-sh">UP</span></div>
         <div class="stat inc" id="h-inc"></div>
         <div class="stat" id="h-alert"></div>
         <div class="code">Room <b id="h-code">····</b> · <span id="h-players">0</span>/4 aboard · <span id="h-time">0:00</span></div>
@@ -187,7 +185,7 @@ export function startHost(app) {
 
   // ---- render loop
   const canvas = $('screen');
-  let crewHtml = '';
+  let crewHtml = '', lastHull = null;
   function frame() {
     const { ctx, W, H } = fitCanvas(canvas);
     const v = snapshot(game);
@@ -206,10 +204,12 @@ export function startHost(app) {
         return `<div class="cr ${old ? 'old' : ''}" style="--rc:var(--${r})"><b>${ROLE_NAMES[r]}${bots.includes(r) ? ' (bot)' : ''}</b><span>${c ? escapeHtml(c.text) : '…'}</span></div>`; }).join('');
       if (html !== crewHtml) { crewHtml = html; $('crew').innerHTML = html; }
     }
-    $('h-hull').textContent = v.hull;
-    $('h-sh').textContent = v.shields.up ? `${v.shields.front} / ${v.shields.aft}` : 'DOWN';
-    $('h-pw').textContent = SYSTEMS.map((k) => v.sys[k].off ? 'X' : v.power[k]).join(' ');
-    $('h-sp').textContent = v.ship.v;
+    // Coarse states only. Exact numbers live on the stations, so the Captain has to ask for them.
+    const band = v.hull > 66 ? 'ok' : v.hull > 33 ? 'warn' : 'bad';
+    if ($('h-hull').dataset.b !== band) { $('h-hull').dataset.b = band; $('h-hull').className = 'band ' + band; $('h-hull').textContent = { ok: 'OK', warn: 'DAMAGED', bad: 'CRITICAL' }[band]; }
+    $('h-sh').textContent = v.shields.up ? 'UP' : 'DOWN'; $('h-sh').className = v.shields.up ? 'band ok' : 'band bad';
+    if (lastHull != null && v.hull < lastHull && running) { canvas.classList.remove('shake'); void canvas.offsetWidth; canvas.classList.add('shake'); }
+    lastHull = v.hull;
     $('h-alert').textContent = v.alert === 'red' ? 'RED ALERT' : (v.ship.spool ? `JUMP IN ${Math.ceil(v.ship.spool)}` : '');
     $('host').classList.toggle('redalert', v.alert === 'red');
     $('h-time').textContent = fmt(running ? (performance.now() - startedAt) / 1000 : 0);
