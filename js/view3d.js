@@ -12,7 +12,7 @@ const PROP_FILES = ['relay_base', 'relay_solar', 'relay_radar', 'relay_antenna',
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
 const PX = { player: 66, raider: 58, interceptor: 50, cruiser: 150, platform: 52 };
 // Size in world units for the forward (out the window) view.
-const FWD = { raider: 34, interceptor: 28, cruiser: 120, platform: 40 };
+const FWD = { raider: 62, interceptor: 52, cruiser: 190, platform: 60 };
 
 const hash = (id) => { let s = 0; for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0; return s; };
 const rnd = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
