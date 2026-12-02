@@ -72,9 +72,10 @@ Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhos
 
 ## Art credits
 
-The main screen's 3D models are CC0 (public domain), lightly packed for the web by `js/view3d.js`'s build step:
+The main screen's 3D models, lightly packed for the web:
 
-- Ships and the relay's solar wings: [Quaternius](https://quaternius.com) (Ultimate Spaceships, Ultimate Space Kit)
+- Ships: [Edenpunk](https://edenpunk.itch.io) free Spaceship Packs Vol 1 and 2 (free for commercial use, no credit required; made with an AI pipeline)
+- Relay solar wings: [Quaternius](https://quaternius.com) (Ultimate Space Kit)
 - Relay hub, dish, runway and the Stealth Sentry: kitbashed from the [Spaceship Blocks Collection](https://fertile-soil-productions.itch.io/spaceship-blocks-collection) by Fertile Soil Productions
 - Meteors and wreckage frame: [Kenney](https://kenney.nl) (Space Kit). Other asteroids are generated in code.
 - 3D rendering: [three.js](https://threejs.org) (MIT license, in `vendor/three`)
