@@ -11,9 +11,9 @@ const WRECK_FILES = ['wreck1'];
 // relay and sentry are kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions) plus Quaternius solar wings.
 const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
-const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 200, platform: 130 }; // sentry is tall, so its footprint is about half its size
+const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 260, platform: 130 }; // sentry is tall, so its footprint is about half its size
 // Size in world units for the forward (out the window) view.
-const FWD = { raider: 70, interceptor: 60, cruiser: 180, platform: 55 };
+const FWD = { raider: 70, interceptor: 60, cruiser: 240, platform: 55 };
 
 const hash = (id) => { let s = 0; for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0; return s; };
 const rnd = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
@@ -27,12 +27,13 @@ function normalize(obj) {
 }
 // Metal with no environment map renders black, so keep the materials mostly matte.
 // glow > 0 lets a model's own paint show through in the dark (ships read better against the rocks).
-function tame(obj, glow = 0) {
+function tame(obj, glow = 0, tint = null) {
   obj.traverse((m) => {
     if (!m.isMesh) return;
     for (const mat of [].concat(m.material)) {
       if ('metalness' in mat) { mat.metalness = Math.min(mat.metalness, 0.25); mat.roughness = Math.max(mat.roughness, 0.55); }
-      if (glow && mat.map) { mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = mat.map; mat.emissiveIntensity = glow; }
+      if (tint) mat.color = new THREE.Color(tint);
+      if (glow && mat.map) { mat.emissive = new THREE.Color(tint || 0xffffff); mat.emissiveMap = mat.map; mat.emissiveIntensity = glow; }
     }
   });
   return obj;
@@ -98,7 +99,9 @@ export async function createView3D(canvas, base = 'models/') {
 
   // Ship templates: yaw group -> bank group -> normalized model (Quaternius ships face +Z).
   const shipTpl = {};
-  for (const [k, f] of Object.entries(SHIP_FILES)) shipTpl[k] = normalize(tame(loaded[f], 0.45));
+  // The Dreadnought is the white patrol corvette repainted in Corsair red and gunmetal (the white version is kept for friendly ships later).
+const TINT = { cruiser: 0x6e5252 };
+  for (const [k, f] of Object.entries(SHIP_FILES)) shipTpl[k] = normalize(tame(loaded[f], 0.45, TINT[k]));
   const glowTex = glowTexture();
   function makeShip(type) {
     const yaw = new THREE.Group(), bank = new THREE.Group(); yaw.add(bank);

@@ -74,7 +74,7 @@ Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhos
 
 The main screen's 3D models, lightly packed for the web:
 
-- Ships: [Edenpunk](https://edenpunk.itch.io) free Spaceship Packs Vol 1 and 2 (free for commercial use, no credit required; made with an AI pipeline)
+- Ships: [Edenpunk](https://edenpunk.itch.io) Spaceship Collection and free Packs Vol 1 and 2 (free for commercial use, no credit required; made with an AI pipeline)
 - Relay solar wings: [Quaternius](https://quaternius.com) (Ultimate Space Kit)
 - Relay hub, dish, runway and the Stealth Sentry: kitbashed from the [Spaceship Blocks Collection](https://fertile-soil-productions.itch.io/spaceship-blocks-collection) by Fertile Soil Productions
 - Meteors and wreckage frame: [Kenney](https://kenney.nl) (Space Kit). Other asteroids are generated in code.
