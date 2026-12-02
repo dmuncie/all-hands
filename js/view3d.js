@@ -8,9 +8,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const SHIP_FILES = { player: 'player', raider: 'raider', interceptor: 'interceptor', cruiser: 'cruiser' };
 const ROCK_FILES = ['rock1', 'rock2']; // Kenney meteors (round). The rest are generated below.
 const WRECK_FILES = ['wreck1'];
-const PROP_FILES = ['relay_base', 'relay_solar', 'relay_radar', 'relay_antenna', 'sentry', 'sentry_base'];
+// relay and sentry are kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions) plus Quaternius solar wings.
+const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
-const PX = { player: 66, raider: 58, interceptor: 50, cruiser: 150, platform: 52 };
+const PX = { player: 66, raider: 58, interceptor: 50, cruiser: 150, platform: 72 };
 // Size in world units for the forward (out the window) view.
 const FWD = { raider: 62, interceptor: 52, cruiser: 190, platform: 60 };
 
@@ -106,23 +107,15 @@ export async function createView3D(canvas, base = 'models/') {
     glow.position.set(0, 0, -0.56); bank.add(glow); yaw.userData.glow = glow;
     return yaw;
   }
-  // Relay: a domed hub with two solar wings, a dish and an antenna.
-  const relayTpl = (() => {
-    const g = new THREE.Group();
-    const hub = normalize(tame(loaded.relay_base.clone(true))); g.add(hub);
-    for (const s of [-1, 1]) { const w = normalize(tame(loaded.relay_solar.clone(true))); w.scale.setScalar(0.9); w.position.set(s * 0.95, -0.05, 0); if (s < 0) w.scale.x *= -1; /* mirror, so both wings show their panels */ g.add(w); }
-    const dish = normalize(tame(loaded.relay_radar.clone(true))); dish.scale.setScalar(0.42); dish.position.set(0.1, 0.42, 0.12); g.add(dish);
-    const ant = normalize(tame(loaded.relay_antenna.clone(true))); ant.scale.setScalar(0.45); ant.position.set(-0.22, 0.4, -0.18); g.add(ant);
-    return normalize(g);
-  })();
-  // Sentry: a twin gun turret on a dark plinth. The turret part turns to face its heading.
+  // Relay: domed habitat on a ribbed hub, arms out to two solar wings, a dish, and a docking runway.
+  const relayTpl = normalize(tame(loaded.relay));
+  // Sentry: a ribbed drum with red vents and a heavy cannon on top. The cannon turns to face its heading.
   function makeSentry() {
     const yaw = new THREE.Group(), body = new THREE.Group(); yaw.add(body);
-    const plinth = normalize(tame(loaded.sentry_base.clone(true)));
-    plinth.traverse((m) => { if (m.isMesh) m.material = m.material.clone(), m.material.color.multiplyScalar(0.45); });
-    plinth.scale.setScalar(1); body.add(plinth);
-    const gun = normalize(tame(loaded.sentry.clone(true))); gun.scale.setScalar(0.75); gun.position.y = 0.3; body.add(gun);
-    const n = normalize(body); yaw.add(n); yaw.userData.gun = gun;
+    body.add(tame(loaded.sentry_drum.clone(true)));
+    const pivot = new THREE.Group(); pivot.position.y = 1.75; pivot.scale.setScalar(0.95); pivot.add(tame(loaded.sentry_gun.clone(true))); body.add(pivot);
+    body.scale.setScalar(1 / 2.4); body.position.y = -0.3;   // about one unit across, like the other models
+    yaw.userData.gun = pivot;
     return yaw;
   }
 
@@ -183,7 +176,7 @@ export async function createView3D(canvas, base = 'models/') {
     if (relay) {
       relay.visible = !!v.relay;
       if (v.relay) {
-        const d = forward ? v.relay.r * 3 : Math.max(size(70), v.relay.r * 3.6);
+        const d = forward ? v.relay.r * 3 : Math.max(size(170), v.relay.r * 6.5); // wide: the solar wings set the length
         relay.position.set(v.relay.x, forward ? -d * 0.1 : 0, v.relay.y); relay.scale.setScalar(d); relay.rotation.y = t * 0.05;
       }
     }

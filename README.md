@@ -74,8 +74,9 @@ Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhos
 
 The main screen's 3D models are CC0 (public domain), lightly packed for the web by `js/view3d.js`'s build step:
 
-- Ships, relay hub, solar wings, dish and antenna: [Quaternius](https://quaternius.com) (Ultimate Spaceships, Ultimate Space Kit)
-- Rocks, sentry turret and plinth, wreckage frame: [Kenney](https://kenney.nl) (Space Kit)
+- Ships and the relay's solar wings: [Quaternius](https://quaternius.com) (Ultimate Spaceships, Ultimate Space Kit)
+- Relay hub, dish, runway and the Stealth Sentry: kitbashed from the [Spaceship Blocks Collection](https://fertile-soil-productions.itch.io/spaceship-blocks-collection) by Fertile Soil Productions
+- Meteors and wreckage frame: [Kenney](https://kenney.nl) (Space Kit). Other asteroids are generated in code.
 - 3D rendering: [three.js](https://threejs.org) (MIT license, in `vendor/three`)
 
 Add `?2d=1` to the host URL to use the original 2D art.
