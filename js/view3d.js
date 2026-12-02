@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SHIP_FILES = { player: 'player', raider: 'raider', interceptor: 'interceptor', cruiser: 'cruiser' };
-const ROCK_FILES = ['rock1', 'rock2', 'rock3', 'rock4', 'rock5', 'rock6', 'rock7'];
+const ROCK_FILES = ['rock1', 'rock2']; // Kenney meteors (round). The rest are generated below.
 const WRECK_FILES = ['wreck1'];
 const PROP_FILES = ['relay_base', 'relay_solar', 'relay_radar', 'relay_antenna', 'sentry', 'sentry_base'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
@@ -52,6 +52,24 @@ function rockGeometry(scene) {
   g.translate(-c.x, -c.y, -c.z); g.scale(1 / r, 1 / r, 1 / r); g.computeVertexNormals();
   return g;
 }
+// A lumpy, flat-shaded asteroid: a sphere pushed in and out by a few random bumps. Never a flat bottom.
+export function makeAsteroid(seed, detail = 1) {
+  let s = seed >>> 0 || 1; const R = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position'), v = new THREE.Vector3();
+  const bumps = Array.from({ length: 7 }, () => ({ d: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), a: (R() - 0.35) * 0.5, w: 0.5 + R() * 0.9 }));
+  const stretch = new THREE.Vector3(0.75 + R() * 0.5, 0.65 + R() * 0.4, 0.75 + R() * 0.5);
+  const seen = new Map();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); const key = v.toArray().map((x) => x.toFixed(4)).join();
+    let k = seen.get(key);
+    if (k == null) { const n = v.clone().normalize(); k = 1; for (const b of bumps) k += b.a * Math.max(0, n.dot(b.d) - (1 - b.w)) / b.w; k += (R() - 0.5) * 0.12; seen.set(key, k); }
+    v.normalize().multiplyScalar(k).multiply(stretch); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  const out = g.toNonIndexed(); out.computeVertexNormals(); out.computeBoundingSphere();
+  const r = out.boundingSphere.radius; out.scale(1 / r, 1 / r, 1 / r);
+  return out;
+}
+
 function glowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -92,7 +110,7 @@ export async function createView3D(canvas, base = 'models/') {
   const relayTpl = (() => {
     const g = new THREE.Group();
     const hub = normalize(tame(loaded.relay_base.clone(true))); g.add(hub);
-    for (const s of [-1, 1]) { const w = normalize(tame(loaded.relay_solar.clone(true))); w.scale.setScalar(0.9); w.position.set(s * 0.95, -0.05, 0); w.rotation.y = s > 0 ? 0 : Math.PI; g.add(w); }
+    for (const s of [-1, 1]) { const w = normalize(tame(loaded.relay_solar.clone(true))); w.scale.setScalar(0.9); w.position.set(s * 0.95, -0.05, 0); if (s < 0) w.scale.x *= -1; /* mirror, so both wings show their panels */ g.add(w); }
     const dish = normalize(tame(loaded.relay_radar.clone(true))); dish.scale.setScalar(0.42); dish.position.set(0.1, 0.42, 0.12); g.add(dish);
     const ant = normalize(tame(loaded.relay_antenna.clone(true))); ant.scale.setScalar(0.45); ant.position.set(-0.22, 0.4, -0.18); g.add(ant);
     return normalize(g);
@@ -111,7 +129,7 @@ export async function createView3D(canvas, base = 'models/') {
   // Debris: instanced rocks plus some wreckage, grey so they read as space rock, not desert.
   const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, flatShading: true });
   const wreckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.2, flatShading: true });
-  const rockGeos = ROCK_FILES.map((f) => rockGeometry(loaded[f]));
+  const rockGeos = [...ROCK_FILES.map((f) => rockGeometry(loaded[f])), ...[3, 17, 29, 41, 53, 67].map((s) => makeAsteroid(s))];
   // Wreckage: a broken frame plus burnt-out hulks of the same ship models the Corsairs fly.
   const wreckGeos = [...WRECK_FILES.map((f) => rockGeometry(loaded[f])), rockGeometry(loaded.raider), rockGeometry(loaded.interceptor), rockGeometry(loaded.cruiser)];
   let debrisSig = '', debrisMeshes = [], debrisList = [];
