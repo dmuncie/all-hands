@@ -1,7 +1,7 @@
 // Host: runs the simulation, draws the main viewscreen, relays state to stations.
 import { hostRoom, transportName } from './net.js';
 import { newGame, step, applyInput, snapshot, SYSTEMS, BEAM_RANGE } from './sim.js';
-import { fitCanvas, drawTactical, drawForward } from './draw.js';
+import { fitCanvas, drawTactical, drawForward, drawStars } from './draw.js';
 import { createAutopilot } from './autopilot.js';
 
 const ROLES = ['helm', 'tactical', 'engineering', 'science'];
@@ -19,7 +19,7 @@ export function startHost(app) {
         <div class="code">Room <b id="h-code">····</b> · <span id="h-players">0</span>/4 aboard · <span id="h-time">0:00</span></div>
       </div>
       <div class="view" id="view">
-        <canvas id="screen"></canvas>
+        <div class="stage" id="stage"><canvas id="bg"></canvas><canvas id="gl"></canvas><canvas id="screen"></canvas></div>
         <div class="log" id="log"></div>
         <div class="crewpanel hidden" id="crew"></div>
         <div class="lobby" id="lobby"><div class="lobby-inner">
@@ -186,13 +186,24 @@ export function startHost(app) {
   // ---- render loop
   const canvas = $('screen');
   let crewHtml = '', lastHull = null;
+  // 3D models on the main screen. Loads in the background; until then (or if WebGL fails, or ?2d=1) the 2D art is used.
+  let view3d = null;
+  if (!new URLSearchParams(location.search).has('2d')) {
+    import('./view3d.js').then((m) => m.createView3D($('gl'))).then((v) => { view3d = v; }).catch((e) => console.warn('3D view unavailable, using 2D', e));
+  }
   function frame() {
     const { ctx, W, H } = fitCanvas(canvas);
     const v = snapshot(game);
     v.fx = game.fx; // full-precision effects on the TV
-    const mode = game.sci.screen;
-    if (mode === 'forward') drawForward(ctx, W, H, v, performance.now() / 1000);
-    else drawTactical(ctx, W, H, v, { simT: game.t, scale: mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    const mode = game.sci.screen, now = performance.now() / 1000;
+    const scale = mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250;
+    if (view3d) {
+      const bg = fitCanvas($('bg'));
+      if (mode === 'forward') drawForward(bg.ctx, W, H, v, now, 'stars'); else drawStars(bg.ctx, W, H, v.ship, scale);
+      try { view3d.render(v, mode, W, H, scale, now); } catch (e) { console.warn('3D render failed, back to 2D', e); view3d = null; $('gl').style.display = 'none'; }
+    }
+    if (mode === 'forward') drawForward(ctx, W, H, v, now, view3d ? 'overlay' : undefined);
+    else drawTactical(ctx, W, H, v, { simT: game.t, scale, three: !!view3d, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
     // Torpedoes are Science's to call, so the main screen only says they're coming, not when they'll land.
     const inc = v.torps.filter((p) => p.o === 'e').length;
     $('h-inc').textContent = inc ? `INCOMING TORPEDO${inc > 1 ? 'S x' + inc : ''}` : '';
@@ -208,7 +219,8 @@ export function startHost(app) {
     const band = v.hull > 66 ? 'ok' : v.hull > 33 ? 'warn' : 'bad';
     if ($('h-hull').dataset.b !== band) { $('h-hull').dataset.b = band; $('h-hull').className = 'band ' + band; $('h-hull').textContent = { ok: 'OK', warn: 'DAMAGED', bad: 'CRITICAL' }[band]; }
     $('h-sh').textContent = v.shields.up ? 'UP' : 'DOWN'; $('h-sh').className = v.shields.up ? 'band ok' : 'band bad';
-    if (lastHull != null && v.hull < lastHull && running) { canvas.classList.remove('shake'); void canvas.offsetWidth; canvas.classList.add('shake'); }
+    const stage = $('stage');
+    if (lastHull != null && v.hull < lastHull && running) { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
     lastHull = v.hull;
     $('h-alert').textContent = v.alert === 'red' ? 'RED ALERT' : (v.ship.spool ? `JUMP IN ${Math.ceil(v.ship.spool)}` : '');
     $('host').classList.toggle('redalert', v.alert === 'red');

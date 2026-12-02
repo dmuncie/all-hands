@@ -30,7 +30,11 @@ function stars(ctx, W, H, cx, cy, scale, par = 0.3) {
   ctx.globalAlpha = 1;
 }
 
+// Background stars only, for when the 3D layer draws the objects (see view3d.js).
+export function drawStars(ctx, W, H, ship, sc) { ctx.clearRect(0, 0, W, H); stars(ctx, W, H, ship.x * sc, ship.y * sc, sc, 1); }
+
 // view: snapshot-like object with ship, enemies, torps, fx (world coordinates)
+// opt.three: the 3D layer draws ships, relay and debris; this only draws the overlays
 // opt: { scale, labels, torpRange, ranges:[{r,color,label}], arc, blipsOnly, grid }
 let LITE = false; // phones: skip glow effects, which are very slow on older devices
 export function drawTactical(ctx, W, H, v, opt) {
@@ -40,8 +44,9 @@ export function drawTactical(ctx, W, H, v, opt) {
   const simT = opt.simT != null ? opt.simT : null;                   // host passes the exact sim time for effects
   const fxFrac = (f) => (simT != null && f.until && f.d ? Math.max(0, Math.min(1, (f.until - simT) / f.d)) : 0.6);
   const P = (o) => [cx + (o.x - ship.x) * sc, cy + (o.y - ship.y) * sc];
+  const D3 = !!opt.three;
   ctx.clearRect(0, 0, W, H);
-  stars(ctx, W, H, ship.x * sc, ship.y * sc, sc, 1);
+  if (!D3) stars(ctx, W, H, ship.x * sc, ship.y * sc, sc, 1);
   // Place text labels so they don't sit on top of each other: slide down until there's room.
   const placed = [];
   const label = (text, x, y, color, font = '13px Chakra Petch, sans-serif') => {
@@ -84,22 +89,22 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
   }
   // debris and the relay: everyone sees these, Helm needs them most
-  for (const d of v.debris || []) {
+  if (!D3) for (const d of v.debris || []) {
     const [x, y] = P(d), r = Math.max(3, d.r * sc);
     if (x < -r * 1.3 || y < -r * 1.3 || x > W + r * 1.3 || y > H + r * 1.3) continue;
     drawDebris(ctx, x, y, d, r, now);
   }
   if (v.relay) {
     const [x, y] = P(v.relay), r = Math.max(big ? 18 : 10, v.relay.r * sc);
-    drawRelay(ctx, x, y, r, { t: now, dockOpen: v.dock && v.dock.allowed });
+    if (!D3) drawRelay(ctx, x, y, r, { t: now, dockOpen: v.dock && v.dock.allowed });
     if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
     label(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4, '#cfe8ff');
   }
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
-    const size = { raider: 28, interceptor: 20, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64);
-    drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
+    const size = { raider: 28, interceptor: 20, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64) * (D3 ? 1.45 : 1); // 3D models are drawn bigger
+    if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
       label(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
@@ -107,7 +112,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
   }
   const me = big ? 44 : 22;
-  drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
+  if (!D3) drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
   // effects on top: explosions and shield hits
   for (const f of v.fx || []) {
@@ -117,9 +122,11 @@ export function drawTactical(ctx, W, H, v, opt) {
 }
 
 // A first-person style "out the window" view for the TV.
-export function drawForward(ctx, W, H, v, t) {
+// part: 'stars' (background only) or 'overlay' (beams and crosshair only) when the 3D layer draws the objects.
+export function drawForward(ctx, W, H, v, t, part) {
   ctx.clearRect(0, 0, W, H);
   const ship = v.ship, fov = Math.PI / 2.4;
+  if (part !== 'overlay') {
   // streaking stars give a sense of speed
   ctx.fillStyle = '#cfe3ff';
   for (let i = 0; i < STARS.length; i++) {
@@ -131,7 +138,10 @@ export function drawForward(ctx, W, H, v, t) {
     ctx.globalAlpha = 1 - z; ctx.fillRect(px, py, (1 - z) * 2.5, (1 - z) * 2.5);
   }
   ctx.globalAlpha = 1;
+  }
+  if (part === 'stars') return;
   // Everything in front of the ship, farthest first, sized by distance.
+  if (!part) {
   const things = [];
   const add = (o, kind) => {
     let d = Math.atan2(o.y - ship.y, o.x - ship.x) - ship.h;
@@ -155,6 +165,7 @@ export function drawForward(ctx, W, H, v, t) {
       drawEnemy(ctx, x, y, (o.h - ship.h) - Math.PI / 2, o.type, size, { t, passive: o.passive });
     } else if (kind === 'rock') drawDebris(ctx, x, y, o, Math.max(3, near * o.r / 14), t);
     else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, dockOpen: v.dock && v.dock.allowed });
+  }
   }
   for (const f of v.fx || []) if (f.k === 'beam') {
     ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(W * 0.3, H); ctx.lineTo(W / 2, H / 2); ctx.moveTo(W * 0.7, H); ctx.lineTo(W / 2, H / 2); ctx.stroke(); ctx.lineWidth = 1;

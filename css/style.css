@@ -274,3 +274,8 @@ canvas.shake { animation: shake .35s; }
 .shrow { grid-template-columns: auto 1fr auto; gap: 6px; font-size: 13px; }
 .shrow b { font-size: 14px; min-width: 38px; }
 .shrow .bar i { background: var(--good); }
+
+/* main screen layers: stars, 3D models, 2D overlays */
+.view .stage { position: absolute; inset: 0; }
+#gl { pointer-events: none; }
+.stage.shake { animation: shake .35s; }
