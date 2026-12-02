@@ -149,10 +149,13 @@ export function startHost(app) {
 
   // ---- simulation loop (setInterval keeps ticking if the tab loses focus briefly)
   let last = performance.now(), acc = 0;
+  // Where things were one tick ago, so the 3D view can glide between ticks instead of jumping 30 times a second.
+  let prev = null, tickAt = performance.now();
+  const capture = () => ({ x: game.ship.x, y: game.ship.y, h: game.ship.h, e: new Map(game.enemies.map((e) => [e.id, [e.x, e.y, e.h]])) });
   setInterval(() => {
     const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
     while (acc >= TICK) {
-      if (running) { ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
+      if (running) { prev = capture(); tickAt = now; ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
       acc -= TICK;
     }
   }, 1000 / 60);
@@ -196,14 +199,22 @@ export function startHost(app) {
     const v = snapshot(game);
     v.fx = game.fx; // full-precision effects on the TV
     const mode = game.sci.screen, now = performance.now() / 1000;
+    // Full precision and interpolated: the phone data is rounded, which made close ships twitch.
+    const a = Math.max(0, Math.min(1, (performance.now() - tickAt) / (TICK * 1000)));
+    const L = (p, c) => p + (c - p) * a, LA = (p, c) => p + Math.atan2(Math.sin(c - p), Math.cos(c - p)) * a;
+    const g = game.ship, P = prev || capture();
+    const rv = { ...v, ship: { ...v.ship, x: L(P.x, g.x), y: L(P.y, g.y), h: LA(P.h, g.h) },
+      enemies: v.enemies.map((e) => { const ge = game.enemies.find((q) => q.id === e.id), pe = P.e.get(e.id) || [ge.x, ge.y, ge.h];
+        return { ...e, x: L(pe[0], ge.x), y: L(pe[1], ge.y), h: LA(pe[2], ge.h) }; }) };
+
     const scale = mode === 'long' ? Math.min(W, H) / 3600 : Math.min(W, H) / 1250;
     if (view3d) {
       const bg = fitCanvas($('bg'));
-      if (mode === 'forward') drawForward(bg.ctx, W, H, v, now, 'stars'); else drawStars(bg.ctx, W, H, v.ship, scale);
-      try { view3d.render(v, mode, W, H, scale, now); } catch (e) { console.warn('3D render failed, back to 2D', e); view3d = null; $('gl').style.display = 'none'; }
+      if (mode === 'forward') drawForward(bg.ctx, W, H, rv, now, 'stars'); else drawStars(bg.ctx, W, H, rv.ship, scale);
+      try { view3d.render(rv, mode, W, H, scale, now); } catch (e) { console.warn('3D render failed, back to 2D', e); view3d = null; $('gl').style.display = 'none'; }
     }
-    if (mode === 'forward') drawForward(ctx, W, H, v, now, view3d ? 'overlay' : undefined);
-    else drawTactical(ctx, W, H, v, { simT: game.t, scale, three: !!view3d, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    if (mode === 'forward') drawForward(ctx, W, H, rv, now, view3d ? 'overlay' : undefined);
+    else drawTactical(ctx, W, H, rv, { simT: game.t, scale, three: !!view3d, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
     // Torpedoes are Science's to call, so the main screen only says they're coming, not when they'll land.
     const inc = v.torps.filter((p) => p.o === 'e').length;
     $('h-inc').textContent = inc ? `INCOMING TORPEDO${inc > 1 ? 'S x' + inc : ''}` : '';

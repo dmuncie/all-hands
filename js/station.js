@@ -21,7 +21,7 @@ const HOWTO = {
   engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
-  science: ['You are the eyes. Hold Scan on a contact to learn its type and shield frequency, then tell Tactical.',
+  science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept.',
     'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evasive on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
@@ -374,7 +374,7 @@ const BUILD = {
       <div class="warnbar" id="warn">No incoming fire</div>
       <div class="tabs" id="tabs"><button class="tab on" data-tab="contacts">Scan</button><button class="tab" data-tab="comms">Comms</button><button class="tab" data-tab="jump">Jump</button><button class="tab" data-tab="screen">Screen</button></div>
       <div class="panel tabpanel">
-        <div class="pane" data-pane="contacts"><h3>Contacts. Hold Scan</h3><div id="contacts" class="list-grow"></div></div>
+        <div class="pane" data-pane="contacts"><h3>Contacts. Tap to scan</h3><div id="contacts" class="list-grow"></div></div>
         <div class="pane comms hidden" data-pane="comms" id="comms"><h3><span id="c-from">Comms</span> <b id="c-left" class="c-left"></b></h3><div class="msg" id="c-msg">No hails</div><div class="opts" id="c-opts"></div></div>
         <div class="pane hidden" data-pane="jump"><h3>Match the sensor readings: <b id="reading"></b></h3>
           <div class="grid3">${[0, 1, 2].map((i) => `<div class="dial"><button class="btn" data-dial="${i}" data-d="1">▲</button><div class="val" id="dv${i}">0</div><button class="btn" data-dial="${i}" data-d="-1">▼</button></div>`).join('')}</div>
@@ -395,9 +395,9 @@ const BUILD = {
     body.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => send('dial', { i: Number(b.dataset.dial), delta: Number(b.dataset.d) })));
     // Contacts re-render each update, so scan holding is tracked on the container.
     const list = $('contacts');
-    list.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-scan]'); if (!b) return; e.preventDefault(); scanning = b.dataset.scan; send('scan', scanning); });
-    const stop = () => { if (scanning) { scanning = null; send('scan', null); } };
-    window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+    // Tap to scan, tap again to pause. Picking another contact pauses this one (progress is kept per contact).
+    list.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-scan]'); if (!b || b.disabled) return; e.preventDefault();
+      scanning = scanning === b.dataset.scan ? null : b.dataset.scan; send('scan', scanning); });
     list.addEventListener('contextmenu', (e) => e.preventDefault());
     $('c-opts').addEventListener('click', (e) => { const b = e.target.closest('[data-opt]'); if (b) send('comms', b.dataset.opt); });
     let commsKey = '';
@@ -405,6 +405,7 @@ const BUILD = {
     return {
       update(s) {
         last = s;
+        scanning = s.sci.scan == null ? null : String(s.sci.scan); // stay in step with the host (scan finished, target lost)
         // Live hail, or the outcome of the last one for 20 seconds, or nothing.
         const c = s.comms, done = !c && s.lastComms, key = c ? c.id + c.text : done ? 'done' + done.text : '';
         $('c-left').textContent = c && c.left != null ? `answer in ${c.left}s` : '';
@@ -438,13 +439,13 @@ const BUILD = {
           return `<div class="contact"><div><b>${esc(rl.name)}${rl.scanned ? `: ${rl.lifeSigns} life signs` : ''}</b>
             <div class="small">${r} m · ${rl.scanned ? 'scanned' : inR ? `scan ${Math.round(rl.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(rl.scanProg * 100)}%"></i></div></div>
-            <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : 'Scan'}</button></div>`; })() : '';
+            <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : scanning === 'RELAY' ? 'Pause' : rl.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; })() : '';
         setHTML($('contacts'), relayRow + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${r} m · ${e.scanned ? 'scanned' : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(e.scanProg * 100)}%"></i></div></div>
-            <button class="btn ${scanning === e.id ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : 'Scan'}</button></div>`;
+            <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
         }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;

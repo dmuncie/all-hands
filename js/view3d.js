@@ -11,9 +11,9 @@ const WRECK_FILES = ['wreck1'];
 // relay and sentry are kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions) plus Quaternius solar wings.
 const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
-const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 200, platform: 72 };
+const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 200, platform: 130 }; // sentry is tall, so its footprint is about half its size
 // Size in world units for the forward (out the window) view.
-const FWD = { raider: 70, interceptor: 60, cruiser: 180, platform: 60 };
+const FWD = { raider: 70, interceptor: 60, cruiser: 180, platform: 55 };
 
 const hash = (id) => { let s = 0; for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0; return s; };
 const rnd = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
@@ -109,13 +109,17 @@ export async function createView3D(canvas, base = 'models/') {
   }
   // Relay: domed habitat on a ribbed hub, arms out to two solar wings, a dish, and a docking runway.
   const relayTpl = normalize(tame(loaded.relay));
-  // Sentry: a ribbed drum with red vents and a heavy cannon on top. The cannon turns to face its heading.
+  // Sentry: a free-floating double turret. Two ribbed drums back to back, a heavy cannon on top and one underneath.
+  // Both cannons turn to face the sentry's heading. Scaled so its longest side is 1, like the ships.
   function makeSentry() {
-    const yaw = new THREE.Group(), body = new THREE.Group(); yaw.add(body);
+    const yaw = new THREE.Group(), body = new THREE.Group();
     body.add(tame(loaded.sentry_drum.clone(true)));
-    const pivot = new THREE.Group(); pivot.position.y = 1.75; pivot.scale.setScalar(0.95); pivot.add(tame(loaded.sentry_gun.clone(true))); body.add(pivot);
-    body.scale.setScalar(1 / 2.4); body.position.y = -0.3;   // about one unit across, like the other models
-    yaw.userData.gun = pivot;
+    const under = tame(loaded.sentry_drum.clone(true)); under.rotation.z = Math.PI; body.add(under);
+    const top = new THREE.Group(); top.position.y = 1.95; top.scale.setScalar(1.35); top.add(tame(loaded.sentry_gun.clone(true))); body.add(top);
+    const flip = new THREE.Group(); flip.rotation.z = Math.PI; body.add(flip);
+    const bot = new THREE.Group(); bot.position.y = 1.95; bot.scale.setScalar(1.35); bot.add(tame(loaded.sentry_gun.clone(true))); flip.add(bot);
+    const n = normalize(body); yaw.add(n);
+    yaw.userData.guns = [top, bot];
     return yaw;
   }
 
@@ -191,7 +195,7 @@ export async function createView3D(canvas, base = 'models/') {
       g.userData.lastH = e.h; g.userData.bank = (g.userData.bank || 0) * 0.9 + dh * 6;
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
       g.position.set(e.x, forward ? Math.sin(t * 0.7 + (e.id || 0)) * 4 : 0, e.y); g.scale.setScalar(s);
-      if (e.type === 'platform') { g.rotation.y = 0; g.userData.gun.rotation.y = yawOf(e.h); }
+      if (e.type === 'platform') { g.rotation.y = 0; const [top, bot] = g.userData.guns; top.rotation.y = yawOf(e.h); bot.rotation.y = -yawOf(e.h); /* the lower gun is upside down */ }
       else {
         g.rotation.y = yawOf(e.h); g.children[0].rotation.z = -Math.max(-0.6, Math.min(0.6, g.userData.bank));
         if (g.userData.glow) g.userData.glow.scale.setScalar(e.passive ? 0.08 : 0.3 + Math.sin(t * 25 + e.id) * 0.03);

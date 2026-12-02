@@ -90,7 +90,8 @@ export const BEAM_RANGE = 520, LOCK_RANGE = 700, DOCK_SPEED = 5;
 export const ENEMY_TORP_SPEED = 75, TORP_ARM = 2, TORP_SPACING = 5, EVADE_TIME = 1.2, EVADE_COOLDOWN = 4;
 export const TORP_HIT_R = 28; // a torpedo hits when it gets this close
 export const CREW_ROLES = ['helm', 'tactical', 'engineering', 'science'];
-const liveEnemy = (s, id) => s.enemies.find((x) => x.id === id && !x.dead && !x.hidden);
+// Phones send ids as text, the sim uses numbers: compare as text so both work.
+const liveEnemy = (s, id) => id == null ? undefined : s.enemies.find((x) => String(x.id) === String(id) && !x.dead && !x.hidden);
 
 // --------------------------------------------------------------- inputs
 const ALLOWED = {
