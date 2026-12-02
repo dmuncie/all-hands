@@ -119,10 +119,18 @@ export function startStation(app, code, role, onExit) {
   $('help').addEventListener('click', () => cover(howto('Tap ? any time to see this again.'), '<button class="primary" data-ok>Got it</button>', 'help'));
   function leave() { exited = true; clearInterval(pingTimer); if (link) link.close(); onExit(); }
 
+  // Only the newest connection counts. Coming back from another app can leave an old socket half alive; when the
+  // host kicks it, its close must not trigger another reconnect (that loop made the screen flash "Connection lost").
+  let linkGen = 0, retryTimer = null, hiddenAt = 0;
   function connect() {
+    clearTimeout(retryTimer); retryTimer = null;
+    const gen = ++linkGen, old = link;
+    if (old) { link = null; try { old.close(); } catch (e) {} }
+    const live = () => gen === linkGen && !exited;
     link = joinRoom(code, {
-      onOpen() { retry = 0; link.send({ t: 'hello', role, clientId: myId }); },
+      onOpen() { if (!live()) return; retry = 0; link.send({ t: 'hello', role, clientId: myId }); },
       onData(m) {
+        if (!live()) return;
         if (m.t === 'reject') { cover(`<p>${esc(m.reason)}</p>`, '<button class="primary" data-back>Back</button>'); exited = true; link.close(); return; }
         if (m.t === 'welcome') {
           welcomed = true; $('dot').classList.remove('bad');
@@ -148,8 +156,9 @@ export function startStation(app, code, role, onExit) {
           if (m.ev && m.ev[role]) for (const t of m.ev[role]) toast(t);
         }
       },
-      onClose() { lost(); },
+      onClose() { if (live()) lost(); },
       onError(err) {
+        if (!live()) return;
         if (!welcomed) { cover(`<p>${esc((err && err.message) || 'Could not connect')}</p>`, '<button class="primary" data-back>Back</button>'); exited = true; return; }
         lost();
       },
@@ -159,19 +168,30 @@ export function startStation(app, code, role, onExit) {
     if (exited) return;
     $('dot').classList.add('bad'); $('ping').textContent = 'lost';
     cover('<p>Connection lost. Reconnecting…</p>', '<button class="secondary" data-back>Leave</button>', 'lost');
+    if (retryTimer) return; // a reconnect is already on its way
     const wait = Math.min(5000, 800 * ++retry);
-    setTimeout(() => { if (!exited) connect(); }, wait);
+    retryTimer = setTimeout(() => { retryTimer = null; if (!exited) connect(); }, wait);
   }
   connect();
   pingTimer = setInterval(() => link && link.send({ t: 'ping', ts: performance.now() }), 2000);
   // If the main screen goes quiet without a clean disconnect, say so instead of freezing silently.
   setInterval(() => {
-    if (exited || !welcomed || !recvAt || coverKind) return;
+    if (exited || !welcomed || !recvAt || coverKind || document.hidden) return;
     if (performance.now() - recvAt > 3000) cover('<p>The main screen is not responding. Waiting for it…</p>', '<button class="secondary" data-back>Leave</button>', 'lost');
   }, 1000);
 
   // Reconnect fast when the phone wakes up.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !exited && $('dot').classList.contains('bad')) connect(); });
+  // iOS freezes the page in the background and often kills the socket without telling us. Coming back after more
+  // than a couple of seconds, start one clean connection right away instead of waiting to notice.
+  document.addEventListener('visibilitychange', () => {
+    if (exited) return;
+    if (document.hidden) { hiddenAt = performance.now(); return; }
+    recvAt = performance.now(); // don't flash "not responding" for time spent in the other app
+    if ($('dot').classList.contains('bad') || (hiddenAt && performance.now() - hiddenAt > 2000)) {
+      if (coverKind === 'lost' || !coverKind) cover('<p>Reconnecting…</p>', '', 'lost'); // clears on the first update
+      connect();
+    }
+  });
 
   // Keep the screen awake once the player touches it.
   let wake = null;

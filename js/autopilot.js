@@ -82,6 +82,40 @@ const hostiles = (s) => s.enemies.filter((e) => !e.dead && !e.hidden && !e.dorma
 const inCombat = (s) => hostiles(s).some((e) => dist(s.ship, e) < 1000);
 
 // Heading toward a goal, steering away from debris straight ahead.
+// Helm navigation: one smoothed course. Head for the goal, bend away from rocks ahead (stronger the closer),
+// turn the course at most about a radian a second, steer proportionally onto it, and slow down near rocks.
+// This replaced "point at goal, flick away from a rock" which swung the ship left and right.
+function fly(s, set, mem, goal, maxThrottle) {
+  const ship = s.ship;
+  const gx = goal.x - ship.x, gy = goal.y - ship.y, gd = Math.hypot(gx, gy) || 1, ux = gx / gd, uy = gy / gd;
+  let want = Math.atan2(uy, ux), clear = 1e9;
+  // Only rocks that sit on the straight path to the goal matter. Go around the nearest one, on the side we're
+  // already on, and stick with that side until it's behind us.
+  const look = Math.min(gd, 260 + ship.v * 3);
+  let block = null, bt = 1e9;
+  for (const r of s.debris) {
+    const rx = r.x - ship.x, ry = r.y - ship.y, t = rx * ux + ry * uy, perp = rx * uy - ry * ux;
+    const d = Math.hypot(rx, ry); clear = Math.min(clear, d - r.r);
+    if (t < -r.r || t > look + r.r) continue;
+    if (Math.abs(perp) < r.r + 50 && t < bt) { block = { r, d, perp }; bt = t; }
+  }
+  mem.sides = mem.sides || new Map();
+  if (block) {
+    const { r, d, perp } = block;
+    if (!mem.sides.has(r.id)) mem.sides.set(r.id, perp >= 0 ? -1 : 1); // rock to our right of the path -> pass on the left
+    const side = mem.sides.get(r.id), off = Math.asin(Math.min(1, (r.r + 70) / Math.max(d, r.r + 70)));
+    want = Math.atan2(r.y - ship.y, r.x - ship.x) + side * off;
+  }
+  const now = s.t, dt = mem.navAt == null ? 0 : Math.min(0.2, now - mem.navAt); mem.navAt = now;
+  if (mem.navH == null) mem.navH = ship.h;
+  const step = angDiff(mem.navH, want), maxStep = (block && block.d - block.r.r < 160 ? 2.5 : 1.0) * dt;
+  mem.navH += Math.max(-maxStep, Math.min(maxStep, step));
+  const err = angDiff(ship.h, mem.navH);
+  set(s, 'helm', 'turn', Math.abs(err) < 0.02 ? 0 : Math.max(-1, Math.min(1, err * 1.8)));
+  const slow = clear < 60 ? 0.35 : clear < 150 ? 0.7 : 1, turning = Math.max(0.35, Math.cos(Math.min(1.4, Math.abs(err))));
+  set(s, 'helm', 'throttle', maxThrottle * slow * turning);
+}
+
 // Once the bot swerves around a rock it commits to that side for a moment; flicking back and forth every tick shook the forward view.
 const avoid = new WeakMap();
 function steerTo(s, goal) {
@@ -102,7 +136,7 @@ function steerTo(s, goal) {
 const BOTS = {
   helm(s, { set, act, mem }) {
     const ship = s.ship, b = beat(s);
-    // Dodge when a torpedo is about 1 second out (inside the 2 second evasive window); miss about 1 in 4 on purpose.
+    // Dodge when a torpedo is about half a second out (inside the evade window); miss about 1 in 4 on purpose.
     for (const p of s.torps) {
       if (p.owner !== 'enemy' || mem.evaded.has(p.id)) continue;
       const eta = torpEta(ship, p);
@@ -112,10 +146,10 @@ const BOTS = {
       }
     }
     if (s.dock.docked) { set(s, 'helm', 'throttle', 0); set(s, 'helm', 'turn', 0); return; }
-    // Just hit a rock: ease off and swing away from it before trying again.
-    if (ship.lastBump && s.t - ship.lastBump < 1.5) {
+    // Just hit a rock: back off and swing away from it before trying again.
+    if (ship.lastBump && s.t - ship.lastBump < 1.2) {
       const rock = s.debris.reduce((a, r) => (!a || dist(ship, r) < dist(ship, a) ? r : a), null);
-      if (rock) { const a = angDiff(ship.h, bearing(ship, rock)); set(s, 'helm', 'turn', a > 0 ? -1 : 1); set(s, 'helm', 'throttle', 0.15); return; }
+      if (rock) { mem.navH = bearing(rock, ship); set(s, 'helm', 'turn', angDiff(ship.h, mem.navH) > 0 ? 1 : -1); set(s, 'helm', 'throttle', 0.12); return; }
     }
     if (s.mission && s.mission.jumpAllowed && s.sci.plot.ready && !ship.spoolUntil) act(s, 'helm', 'jump');
 
@@ -123,22 +157,34 @@ const BOTS = {
     if (b === 'escape') {
       const big = s.enemies.find((e) => e.type === 'cruiser' && !e.dead);
       const away = big ? { x: ship.x * 2 - big.x, y: ship.y * 2 - big.y } : { x: ship.x, y: ship.y - 500 };
-      set(s, 'helm', 'turn', steerTo(s, away)); set(s, 'helm', 'throttle', 0.85); return;
+      return fly(s, set, mem, away, 0.85);
     }
     const foes = hostiles(s);
     const target = foes.find((e) => e.id === s.tac.lock) || foes[0];
     if (target && dist(ship, target) < 1100 && b !== 'rescue') {
-      const d = dist(ship, target);
-      set(s, 'helm', 'turn', steerTo(s, target));
-      set(s, 'helm', 'throttle', d > 420 ? 0.6 : 0.2);
-      return;
+      // Keep the target roughly ahead for Tactical's beams, but don't chase it to the degree: hold course while
+      // it's inside the arc, and only come about once it drifts well out (no left-right hunting).
+      const off = Math.abs(angDiff(ship.h, bearing(ship, target))), d = dist(ship, target);
+      if (mem.onTarget ? off > 0.6 : off > 0.3) mem.onTarget = false; else mem.onTarget = true;
+      const goal = mem.onTarget ? { x: ship.x + Math.cos(ship.h) * 400, y: ship.y + Math.sin(ship.h) * 400 } : target;
+      return fly(s, set, mem, goal, d > 420 ? 0.6 : 0.25);
     }
     if (s.relay && (b === 'arrive' || b === 'rescue')) {
       const d = dist(ship, s.relay) - s.relay.r;
-      if (b === 'rescue' && d < 50) { set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0); return; }
-      set(s, 'helm', 'turn', steerTo(s, s.relay));
-      set(s, 'helm', 'throttle', b === 'arrive' ? 0.45 : d > 250 ? 0.45 : 0.08);
-      return;
+      if (b === 'rescue') {
+        // Slow down as we close in, so we arrive under docking speed instead of overshooting.
+        if (d < 40) {
+          set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0);
+          if (s.shields.up && ship.v < 5 && s.t - (mem.askedShields || -99) > 12) {
+            mem.askedShields = s.t;
+            tell(s, 'tactical', 'Helm (autopilot): we\'re in docking range. Drop shields so we can dock');
+            did(s, 'helm', 'Holding at the relay. Waiting for shields down');
+          }
+          return;
+        }
+        return fly(s, set, mem, s.relay, Math.max(0.06, Math.min(0.45, d / 600)));
+      }
+      return fly(s, set, mem, s.relay, 0.45);
     }
     set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0.3);
   },

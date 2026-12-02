@@ -204,11 +204,11 @@ const TINT = { cruiser: 0x6e5252 };
       const rate = dt ? Math.atan2(Math.sin(u.sh - prevH), Math.cos(u.sh - prevH)) / dt : 0; // turn rate, radians per second
       u.bank = (u.bank || 0) + (Math.max(-0.6, Math.min(0.6, rate * 0.35)) - (u.bank || 0)) * (1 - Math.exp(-6 * dt));
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
-      g.position.set(e.x, forward ? Math.sin(t * 0.7 + (e.id || 0)) * 4 : 0, e.y); g.scale.setScalar(s);
+      g.position.set(e.x, forward ? Math.sin(t * 0.7 + (hash(e.id) % 628) / 100) * 4  /* ids are text like "E2": hash them, never add them to a number */ : 0, e.y); g.scale.setScalar(s);
       if (e.type === 'platform') { g.rotation.y = 0; const [top, bot] = g.userData.guns; top.rotation.y = yawOf(e.h); bot.rotation.y = -yawOf(e.h); /* the lower gun is upside down */ }
       else {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
-        if (g.userData.glow) g.userData.glow.scale.setScalar(e.passive ? 0.08 : 0.3 + Math.sin(t * 25 + e.id) * 0.03);
+        if (g.userData.glow) g.userData.glow.scale.setScalar(e.passive ? 0.08 : 0.3 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.03);
       }
     }
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
@@ -244,6 +244,12 @@ const TINT = { cruiser: 0x6e5252 };
     key.target.position.set(ship.x, 0, ship.y); key.position.set(ship.x - 1000, 2200, ship.y - 800);
     rim.target.position.set(ship.x, 0, ship.y); rim.position.set(ship.x + 1000, 600, ship.y + 1200);
     renderer.render(scene, cam);
+    // Test probe: on-screen position of each enemy per frame (window.__probe = [] to turn on).
+    if (window.__probe && forward) {
+      const pt = new THREE.Vector3(), row = { t, a: [] };
+      for (const [id, g] of ships) { pt.copy(g.position).project(cam); if (pt.z < 1) row.a.push([id, (pt.x + 1) * W / 2, (1 - pt.y) * H / 2]); }
+      window.__probe.push(row); if (window.__probe.length > 4000) window.__probe.shift();
+    }
   }
   return { render, dispose: () => renderer.dispose() };
 }

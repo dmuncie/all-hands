@@ -150,12 +150,12 @@ export function startHost(app) {
   // ---- simulation loop (setInterval keeps ticking if the tab loses focus briefly)
   let last = performance.now(), acc = 0;
   // Where things were one tick ago, so the 3D view can glide between ticks instead of jumping 30 times a second.
-  let prev = null, tickAt = performance.now();
+  let prev = null;
   const capture = () => ({ x: game.ship.x, y: game.ship.y, h: game.ship.h, e: new Map(game.enemies.map((e) => [e.id, [e.x, e.y, e.h]])) });
   setInterval(() => {
     const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
     while (acc >= TICK) {
-      if (running) { prev = capture(); tickAt = now; ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
+      if (running) { prev = capture(); ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
       acc -= TICK;
     }
   }, 1000 / 60);
@@ -200,7 +200,8 @@ export function startHost(app) {
     v.fx = game.fx; // full-precision effects on the TV
     const mode = game.sci.screen, now = performance.now() / 1000;
     // Full precision and interpolated: the phone data is rounded, which made close ships twitch.
-    const a = Math.max(0, Math.min(1, (performance.now() - tickAt) / (TICK * 1000)));
+    // How far we are between the last two sim steps: the time left in the accumulator plus time since it was topped up.
+    const a = Math.max(0, Math.min(1, (acc + (performance.now() - last) / 1000) / TICK));
     const L = (p, c) => p + (c - p) * a, LA = (p, c) => p + Math.atan2(Math.sin(c - p), Math.cos(c - p)) * a;
     const g = game.ship, P = prev || capture();
     const rv = { ...v, ship: { ...v.ship, x: L(P.x, g.x), y: L(P.y, g.y), h: LA(P.h, g.h) },
