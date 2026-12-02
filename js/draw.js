@@ -1,4 +1,5 @@
 // Canvas drawing shared by the main screen and the phone screens.
+import { torpEta } from './sim.js';
 import { drawPlayer, drawEnemy, drawRelay, drawDebris, drawBoom, drawShieldHit } from './sprites.js';
 
 const STARS = (() => {
@@ -83,9 +84,9 @@ export function drawTactical(ctx, W, H, v, opt) {
     const [x, y] = P(p); ctx.fillStyle = p.o === 'e' ? '#ffb347' : '#5cc8ff';
     ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
     if (opt.labels && p.o === 'e') {
-      // Same count as Science's strip: 3, 2, then 1 when Helm should hit Evasive.
-      const k = v.k || {}, left = (Math.hypot(p.x - ship.x, p.y - ship.y) - (k.hitR || 28)) / (k.torpSpeed || 75) - (k.evade || 1.2);
-      ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(left <= 0 ? 'NOW' : String(Math.ceil(left) + 1), x + 7, y - 6);
+      // Same count as Science's strip: 3, 2, then 1 when Helm should hit Evade. "miss" when it can't reach us.
+      const k = v.k || {}, eta = torpEta(ship, p, k.torpSpeed || 75, k.hitR || 28), left = eta == null ? null : eta - (k.evade || 1.2);
+      ctx.font = '12px Chakra Petch, sans-serif'; ctx.fillText(left == null ? 'miss' : left <= 0 ? 'NOW' : String(Math.ceil(left) + 1), x + 7, y - 6);
     }
   }
   // debris and the relay: everyone sees these, Helm needs them most
@@ -123,16 +124,22 @@ export function drawTactical(ctx, W, H, v, opt) {
 
 // A first-person style "out the window" view for the TV.
 // part: 'stars' (background only) or 'overlay' (beams and crosshair only) when the 3D layer draws the objects.
+// Forward stars: how far we've "travelled" through the starfield. Integrated each frame, so a speed change
+// changes how fast the stars move, not where they are (t * speed jumped every star at once).
+let starTravel = 0, starLastT = null, starTurn = 0;
 export function drawForward(ctx, W, H, v, t, part) {
   ctx.clearRect(0, 0, W, H);
   const ship = v.ship, fov = Math.PI / 2.4;
   if (part !== 'overlay') {
   // streaking stars give a sense of speed
+  const sdt = starLastT == null ? 0 : Math.min(0.1, Math.max(0, t - starLastT)); starLastT = t;
+  starTravel = (starTravel + sdt * (0.04 + ship.v / 900)) % 1000;
+  starTurn += ((ship.turn || 0) - starTurn) * (1 - Math.exp(-6 * sdt));
   ctx.fillStyle = '#cfe3ff';
   for (let i = 0; i < STARS.length; i++) {
     const st = STARS[i];
-    const z = ((st.y / 2400) - (t * (0.04 + ship.v / 900)) % 1 + 1) % 1;
-    const px = W / 2 + ((st.x / 2400) - 0.5) * W / (z + 0.08) * 0.35 - ship.turn * 40 * (1 - z);
+    const z = ((st.y / 2400) - starTravel % 1 + 1) % 1;
+    const px = W / 2 + ((st.x / 2400) - 0.5) * W / (z + 0.08) * 0.35 - starTurn * 40 * (1 - z);
     const py = H / 2 + ((st.b - 0.5) * 2) * H / (z + 0.08) * 0.2;
     if (px < 0 || px > W || py < 0 || py > H) continue;
     ctx.globalAlpha = 1 - z; ctx.fillRect(px, py, (1 - z) * 2.5, (1 - z) * 2.5);

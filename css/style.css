@@ -283,3 +283,6 @@ canvas.shake { animation: shake .35s; }
 /* iOS: stop taps from selecting text or opening the copy menu */
 body.in-station, body.in-station * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 body.in-station input, body.in-station textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Science: scanned contact hull bar */
+.contact .bar i.hp { background: var(--good); } .contact .bar i.mid { background: var(--warn); } .contact .bar i.lo { background: var(--bad); }

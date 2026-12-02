@@ -1,5 +1,6 @@
 // Station: one player's phone. Sends inputs, draws its own slice of the ship.
 import { joinRoom, transportName } from './net.js';
+import { torpEta } from './sim.js';
 import { fitCanvas, drawTactical, blend } from './draw.js';
 
 export const ROLE_INFO = {
@@ -13,7 +14,7 @@ const WRENCH = '<svg class="wr" viewBox="0 0 24 24" aria-hidden="true"><path fil
 
 const HOWTO = {
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
-    'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evasive on "1". Too early and it wears off before the hit.',
+    'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evade on "1". Too early and it wears off before the hit.',
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
   tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
@@ -22,7 +23,7 @@ const HOWTO = {
     'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept.',
-    'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evasive on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
+    'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evade on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
 
@@ -229,7 +230,7 @@ const BUILD = {
         <div class="dockline" id="dockline"></div></div>
       <div class="grid2"><button class="btn role big" id="left">◀ Port</button><button class="btn role big" id="right">Starboard ▶</button></div>
       <div class="panel tight"><h3>Throttle <b id="thr">30</b>%</h3><input type="range" class="slider" id="throttle" min="0" max="100" value="30"></div>
-      <div class="grid2"><button class="btn big" id="evade">Evasive</button><button class="btn big" id="jump">Jump</button></div>`;
+      <div class="grid2"><button class="btn big" id="evade">Evade</button><button class="btn big" id="jump">Jump</button></div>`;
     const $ = (id) => body.querySelector('#' + id);
     hold($('left'), () => send('turn', -1), () => send('turn', 0));
     hold($('right'), () => send('turn', 1), () => send('turn', 0));
@@ -254,7 +255,7 @@ const BUILD = {
         $('dockline').innerHTML = d.docked ? '<span class="ok">DOCKED. Hold still. Throttle up to break away.</span>'
           : d.allowed ? `Dock: <b>${Math.max(0, d.dist - 55)} m</b> out · speed <span class="${s.ship.v < 5 ? 'ok' : 'no'}">${s.ship.v}</span> (under 5) · shields <span class="${s.shields.up ? 'no' : 'ok'}">${s.shields.up ? 'UP' : 'down'}</span>${d.prog > 0 ? ` · clamps ${Math.round(d.prog * 100)}%` : ''}`
           : '';
-        $('evade').textContent = s.ship.evading ? 'EVADING!' : (s.ship.evadeIn > 0 ? `Evasive ${Math.ceil(s.ship.evadeIn)}s` : 'Evasive');
+        $('evade').textContent = s.ship.evading ? 'EVADING!' : (s.ship.evadeIn > 0 ? `Evade ${Math.ceil(s.ship.evadeIn)}s` : 'Evade');
         $('evade').classList.toggle('on', !!s.ship.evading);
         $('evade').disabled = s.ship.evadeIn > 0 && !s.ship.evading;
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
@@ -422,7 +423,9 @@ const BUILD = {
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }
-        const incoming = s.torps.filter((p) => p.o === 'e').map((p) => (Math.hypot(p.x - s.ship.x, p.y - s.ship.y) - s.k.hitR) / s.k.torpSpeed).sort((a, b) => a - b);
+        const enemyTorps = s.torps.filter((p) => p.o === 'e');
+        const incoming = enemyTorps.map((p) => torpEta(s.ship, p, s.k.torpSpeed, s.k.hitR)).filter((t) => t != null).sort((a, b) => a - b);
+        const harmless = enemyTorps.length - incoming.length; // torpedoes that will miss or can't catch us
         const arming = s.enemies.filter((e) => e.arming);
         // Fixed-size strip: changes color and text, never height, so buttons below stay put.
         const w = $('warn');
@@ -430,8 +433,9 @@ const BUILD = {
         const now = incoming.length && incoming[0] <= s.k.evade;
         w.classList.toggle('hot', incoming.length > 0 && !now);
         w.classList.toggle('now', !!now);
-        w.classList.toggle('warm', !incoming.length && arming.length > 0);
+        w.classList.toggle('warm', !incoming.length && (arming.length > 0 || harmless > 0));
         w.textContent = incoming.length ? (now ? '1 · EVADE NOW!' : `TORPEDO ${Math.ceil(incoming[0] - s.k.evade) + 1}`) + (incoming.length > 1 ? `  (+${incoming.length - 1} more)` : '')
+          : harmless ? 'Torpedo can\'t reach us. Hold course and speed'
           : arming.length ? `${arming[0].scanned ? arming[0].name : 'Enemy'} arming torpedo…` : 'No incoming fire';
         if (incoming.length > lastIncoming && navigator.vibrate) navigator.vibrate([80, 60, 80]);
         lastIncoming = incoming.length;
@@ -440,11 +444,13 @@ const BUILD = {
             <div class="small">${r} m · ${rl.scanned ? 'scanned' : inR ? `scan ${Math.round(rl.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i style="width:${Math.round(rl.scanProg * 100)}%"></i></div></div>
             <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : scanning === 'RELAY' ? 'Pause' : rl.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; })() : '';
+        // Once scanned, Science sees the contact's damage (hull bar: green, amber, red).
+        const pct = (v, m) => m ? Math.max(0, Math.round((v / m) * 100)) : 0, hpClass = (p) => p < 30 ? 'lo' : p < 60 ? 'mid' : 'hp';
         setHTML($('contacts'), relayRow + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
-            <div class="small">${r} m · ${e.scanned ? 'scanned' : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
-            <div class="bar" style="margin-top:4px"><i style="width:${Math.round(e.scanProg * 100)}%"></i></div></div>
+            <div class="small">${r} m · ${e.scanned ? `hull ${pct(e.hull, e.maxHull)}% · shields ${pct(e.shield, e.maxShield)}%` : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
+            <div class="bar" style="margin-top:4px">${e.scanned ? `<i class="${hpClass(pct(e.hull, e.maxHull))}" style="width:${pct(e.hull, e.maxHull)}%"></i>` : `<i style="width:${Math.round(e.scanProg * 100)}%"></i>`}</div></div>
             <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
         }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));

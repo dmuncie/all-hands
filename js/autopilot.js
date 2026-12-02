@@ -2,13 +2,14 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, dist, bearing, angDiff, tell, addLog } from './sim.js';
 
 // Bot Science counts torpedoes in for a human Helm: "3", "2", "1, EVADE NOW", timed to the evasive window.
 function countdown(s, mem) {
   for (const p of s.torps) {
     if (p.owner !== 'enemy') continue;
-    const left = (dist(p, s.ship) - TORP_HIT_R) / ENEMY_TORP_SPEED - EVADE_TIME;
+    const eta = torpEta(s.ship, p); if (eta == null) continue;
+    const left = eta - EVADE_TIME;
     // "1" lands as the window opens, so Helm can press on it.
     for (const n of [3, 2, 1]) {
       const key = `cd-${p.id}-${n}`;
@@ -81,16 +82,20 @@ const hostiles = (s) => s.enemies.filter((e) => !e.dead && !e.hidden && !e.dorma
 const inCombat = (s) => hostiles(s).some((e) => dist(s.ship, e) < 1000);
 
 // Heading toward a goal, steering away from debris straight ahead.
+// Once the bot swerves around a rock it commits to that side for a moment; flicking back and forth every tick shook the forward view.
+const avoid = new WeakMap();
 function steerTo(s, goal) {
-  const ship = s.ship;
+  const ship = s.ship, mem = avoid.get(s) || { until: 0, dir: 0 };
   let d = angDiff(ship.h, bearing(ship, goal));
+  if (s.t < mem.until) return mem.dir * 0.8;
   for (const rock of s.debris) {
     if (dist(ship, rock) < rock.r + 140 + ship.v * 1.5) {
       const a = angDiff(ship.h, bearing(ship, rock));
-      if (Math.abs(a) < 0.9) { d = a > 0 ? -1 : 1; break; }
+      if (Math.abs(a) < 0.9) { mem.dir = a > 0 ? -1 : 1; mem.until = s.t + 0.7; avoid.set(s, mem); return mem.dir * 0.8; }
     }
   }
-  return Math.abs(d) < 0.08 ? 0 : d > 0 ? 1 : -1;
+  // Proportional, so the bot eases onto a heading instead of flicking left and right (that shook the forward view).
+  return Math.abs(d) < 0.03 ? 0 : Math.max(-1, Math.min(1, d * 2.5));
 }
 
 // ------------------------------------------------------------------ bots
@@ -100,7 +105,8 @@ const BOTS = {
     // Dodge when a torpedo is about 1 second out (inside the 2 second evasive window); miss about 1 in 4 on purpose.
     for (const p of s.torps) {
       if (p.owner !== 'enemy' || mem.evaded.has(p.id)) continue;
-      if ((dist(p, ship) - TORP_HIT_R) / ENEMY_TORP_SPEED < EVADE_TIME * 0.55) {
+      const eta = torpEta(ship, p);
+      if (eta != null && eta < EVADE_TIME * 0.55) {
         mem.evaded.add(p.id);
         if (Math.random() < 0.75 && s.t >= ship.evadeReadyAt && !s.dock.docked) act(s, 'helm', 'evade');
       }

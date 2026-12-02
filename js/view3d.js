@@ -160,7 +160,12 @@ const TINT = { cruiser: 0x6e5252 };
   const persp = new THREE.PerspectiveCamera(45, 1, 6, 5000);
   const yawOf = (h) => Math.PI / 2 - h; // sim heading -> rotation about Y for a nose-to-+Z model
 
+  // Headings and roll are eased toward the sim's values so ships turn instead of snapping (an enemy can flip
+  // its heading by 90 degrees in one tick, and a quick tap on the helm jerks the camera).
+  let lastT = null, camH = null, camRoll = 0, pBank = 0;
+  const ease = (cur, target, k, dt) => cur + Math.atan2(Math.sin(target - cur), Math.cos(target - cur)) * (1 - Math.exp(-k * dt));
   function render(v, mode, W, H, sc, t) {
+    const dt = lastT == null ? 0 : Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
     const forward = mode === 'forward', ship = v.ship;
     renderer.setSize(W, H, false);
     scene.fog = forward ? fog : null;
@@ -173,7 +178,7 @@ const TINT = { cruiser: 0x6e5252 };
     if (!forward) {
       player.position.set(ship.x, 0, ship.y); player.rotation.y = yawOf(ship.h);
       player.scale.setScalar(size(PX.player));
-      player.children[0].rotation.z = -(ship.turn || 0) * 0.5;                 // bank into turns
+      pBank += (-(ship.turn || 0) * 0.5 - pBank) * (1 - Math.exp(-6 * dt)); player.children[0].rotation.z = pBank; // bank into turns
       const thr = ship.throttle != null ? ship.throttle : ship.v / 70;
       player.userData.glow.scale.setScalar(0.14 + thr * 0.3 + Math.sin(t * 30) * 0.02);
     }
@@ -194,13 +199,15 @@ const TINT = { cruiser: 0x6e5252 };
       seen.add(e.id);
       let g = ships.get(e.id);
       if (!g) { g = e.type === 'platform' ? makeSentry() : makeShip(SHIP_FILES[e.type] ? e.type : 'raider'); g.userData.type = e.type; ships.set(e.id, g); scene.add(g); }
-      const dh = g.userData.lastH != null ? Math.atan2(Math.sin(e.h - g.userData.lastH), Math.cos(e.h - g.userData.lastH)) : 0;
-      g.userData.lastH = e.h; g.userData.bank = (g.userData.bank || 0) * 0.9 + dh * 6;
+      const u = g.userData, prevH = u.sh == null ? e.h : u.sh;
+      u.sh = u.sh == null ? e.h : ease(u.sh, e.h, 5, dt);
+      const rate = dt ? Math.atan2(Math.sin(u.sh - prevH), Math.cos(u.sh - prevH)) / dt : 0; // turn rate, radians per second
+      u.bank = (u.bank || 0) + (Math.max(-0.6, Math.min(0.6, rate * 0.35)) - (u.bank || 0)) * (1 - Math.exp(-6 * dt));
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
       g.position.set(e.x, forward ? Math.sin(t * 0.7 + (e.id || 0)) * 4 : 0, e.y); g.scale.setScalar(s);
       if (e.type === 'platform') { g.rotation.y = 0; const [top, bot] = g.userData.guns; top.rotation.y = yawOf(e.h); bot.rotation.y = -yawOf(e.h); /* the lower gun is upside down */ }
       else {
-        g.rotation.y = yawOf(e.h); g.children[0].rotation.z = -Math.max(-0.6, Math.min(0.6, g.userData.bank));
+        g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
         if (g.userData.glow) g.userData.glow.scale.setScalar(e.passive ? 0.08 : 0.3 + Math.sin(t * 25 + e.id) * 0.03);
       }
     }
@@ -225,8 +232,10 @@ const TINT = { cruiser: 0x6e5252 };
       cam = persp; const hfov = Math.PI / 2.4, aspect = W / H;
       cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect)); cam.aspect = aspect; cam.updateProjectionMatrix();
       cam.position.set(ship.x, 0, ship.y); cam.up.set(0, 1, 0);
-      cam.lookAt(ship.x + Math.cos(ship.h) * 100, 0, ship.y + Math.sin(ship.h) * 100);
-      cam.rotateZ((ship.turn || 0) * 0.06);                                     // slight roll when turning
+      camH = camH == null ? ship.h : ease(camH, ship.h, 12, dt);
+      camRoll += ((ship.turn || 0) * 0.06 - camRoll) * (1 - Math.exp(-5 * dt));
+      cam.lookAt(ship.x + Math.cos(camH) * 100, 0, ship.y + Math.sin(camH) * 100);
+      cam.rotateZ(camRoll);                                                     // slight roll when turning
     } else {
       cam = ortho; cam.left = -W / 2 / sc; cam.right = W / 2 / sc; cam.top = H / 2 / sc; cam.bottom = -H / 2 / sc;
       cam.near = 1; cam.far = 4000; cam.updateProjectionMatrix();

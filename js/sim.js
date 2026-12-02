@@ -89,6 +89,20 @@ export const BEAM_RANGE = 520, LOCK_RANGE = 700, DOCK_SPEED = 5;
 // Evasive only works in a short window, so Helm (who can't see torpedoes) needs Science to count it in.
 export const ENEMY_TORP_SPEED = 75, TORP_ARM = 2, TORP_SPACING = 5, EVADE_TIME = 1.2, EVADE_COOLDOWN = 4;
 export const TORP_HIT_R = 28; // a torpedo hits when it gets this close
+// Seconds until an enemy torpedo reaches the ship, from both of their actual motions (torpedoes fly straight).
+// null means it won't reach us: it will miss, or we're outrunning it until it burns out.
+// Works on live state or on a snapshot (needs ship x, y, h, v and torpedo x, y, h, life).
+export function torpEta(ship, p, speed = ENEMY_TORP_SPEED, hitR = TORP_HIT_R) {
+  const rx = p.x - ship.x, ry = p.y - ship.y;
+  const vx = Math.cos(p.h) * speed - Math.cos(ship.h) * ship.v, vy = Math.sin(p.h) * speed - Math.sin(ship.h) * ship.v;
+  const a = vx * vx + vy * vy, b = 2 * (rx * vx + ry * vy), c = rx * rx + ry * ry - hitR * hitR;
+  if (c <= 0) return 0;
+  const disc = b * b - 4 * a * c;
+  if (a < 1e-6 || disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  if (t < 0 || (p.life != null && t > p.life)) return null;
+  return t;
+}
 export const CREW_ROLES = ['helm', 'tactical', 'engineering', 'science'];
 // Phones send ids as text, the sim uses numbers: compare as text so both work.
 const liveEnemy = (s, id) => id == null ? undefined : s.enemies.find((x) => String(x.id) === String(id) && !x.dead && !x.hidden);
@@ -112,7 +126,7 @@ export function applyInput(s, role, a, v) {
       break;
     case 'evade':
       if (s.dock.docked) { tell(s, role, "Can't evade while docked"); break; }
-      if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evasive not ready'); break; }
+      if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evade not ready'); break; }
       ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + EVADE_COOLDOWN; addLog(s, 'Helm: evasive maneuvers!'); did(s, role, 'Evasive maneuvers!'); break;
     case 'jump':
       if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
@@ -442,7 +456,7 @@ export function step(s, dt) {
         else {
           damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 });
           // Teach the timing: an evade that ran out just before the hit was too early.
-          if (ship.evadeUntil && s.t - ship.evadeUntil < 1.5) tell(s, 'helm', 'Evasive was too early. Hit it on "1"');
+          if (ship.evadeUntil && s.t - ship.evadeUntil < 1.5) tell(s, 'helm', 'Evade was too early. Hit it on "1"');
         }
       }
     }
@@ -462,7 +476,7 @@ export function snapshot(s) {
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
     t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R },
-    ship: { x: r0(ship.x), y: r0(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r0(ship.v), turn: ship.turn, throttle: ship.throttle,
+    ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,
     sys: Object.fromEntries(SYSTEMS.map((k) => [k, { dmg: r0(s.sys[k].dmg), heat: r0(s.sys[k].heat), off: r1(Math.max(0, s.sys[k].offlineUntil - s.t)), fire: s.sys[k].fire, fireProg: r1(s.sys[k].fireProg), max: maxPips(s, k), eff: eff(s, k) }])),
@@ -473,8 +487,8 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
-    torps: s.torps.map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r0(p.x), y: r0(p.y), h: r1(p.h) })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
+    torps: s.torps.map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),
     debris: s.debris,
     relay: s.relay && { x: s.relay.x, y: s.relay.y, r: s.relay.r, name: s.relay.name, scanned: s.relay.scanned, scanProg: r1(s.relay.scanProg), lifeSigns: s.relay.scanned ? s.relay.lifeSigns : null },
