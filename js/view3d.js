@@ -11,6 +11,14 @@ const WRECK_FILES = ['wreck1'];
 // relay and sentry are kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions) plus Quaternius solar wings.
 const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
+// Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
+// measured from rear renders: [x, y, z, size]. One glow per nozzle.
+const ENGINES = {
+  player: [[-0.14, 0, -0.49, 1], [0.14, 0, -0.49, 1]],
+  raider: [[-0.165, 0.09, -0.44, 0.8], [0.165, 0.09, -0.44, 0.8]],
+  interceptor: [[0, 0.01, -0.49, 1.3]],
+  cruiser: [[-0.03, -0.026, -0.49, 0.45], [0.03, -0.026, -0.49, 0.45]],
+};
 const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 260, platform: 130 }; // sentry is tall, so its footprint is about half its size
 // Size in world units for the forward (out the window) view.
 const FWD = { raider: 70, interceptor: 60, cruiser: 240, platform: 55 };
@@ -106,8 +114,10 @@ const TINT = { cruiser: 0x6e5252 };
   function makeShip(type) {
     const yaw = new THREE.Group(), bank = new THREE.Group(); yaw.add(bank);
     bank.add(shipTpl[type].clone(true));
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: type === 'player' ? 0x8fd0ff : 0xff9a6b, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    glow.position.set(0, 0, -0.56); bank.add(glow); yaw.userData.glow = glow;
+    yaw.userData.glows = (ENGINES[type] || [[0, 0, -0.5, 1]]).map(([x, y, z, k]) => {
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: type === 'player' ? 0x8fd0ff : 0xff9a6b, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      glow.position.set(x, y, z - 0.02); glow.userData.k = k; bank.add(glow); return glow;
+    });
     return yaw;
   }
   // Relay: domed habitat on a ribbed hub, arms out to two solar wings, a dish, and a docking runway.
@@ -180,7 +190,7 @@ const TINT = { cruiser: 0x6e5252 };
       player.scale.setScalar(size(PX.player));
       pBank += (-(ship.turn || 0) * 0.5 - pBank) * (1 - Math.exp(-6 * dt)); player.children[0].rotation.z = pBank; // bank into turns
       const thr = ship.throttle != null ? ship.throttle : ship.v / 70;
-      player.userData.glow.scale.setScalar(0.14 + thr * 0.3 + Math.sin(t * 30) * 0.02);
+      for (const gl of player.userData.glows) gl.scale.setScalar((0.1 + thr * 0.22 + Math.sin(t * 30) * 0.015) * gl.userData.k);
     }
 
     // relay
@@ -198,6 +208,8 @@ const TINT = { cruiser: 0x6e5252 };
     for (const e of v.enemies || []) {
       seen.add(e.id);
       let g = ships.get(e.id);
+      // ids restart every game (E1, E2...), so a remembered model may belong to a different ship type: rebuild it
+      if (g && g.userData.type !== e.type) { scene.remove(g); ships.delete(e.id); g = null; }
       if (!g) { g = e.type === 'platform' ? makeSentry() : makeShip(SHIP_FILES[e.type] ? e.type : 'raider'); g.userData.type = e.type; ships.set(e.id, g); scene.add(g); }
       const u = g.userData, prevH = u.sh == null ? e.h : u.sh;
       u.sh = u.sh == null ? e.h : ease(u.sh, e.h, 5, dt);
@@ -208,7 +220,7 @@ const TINT = { cruiser: 0x6e5252 };
       if (e.type === 'platform') { g.rotation.y = 0; const [top, bot] = g.userData.guns; top.rotation.y = yawOf(e.h); bot.rotation.y = -yawOf(e.h); /* the lower gun is upside down */ }
       else {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
-        if (g.userData.glow) g.userData.glow.scale.setScalar(e.passive ? 0.08 : 0.3 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.03);
+        for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);
       }
     }
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
