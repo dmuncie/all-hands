@@ -25,7 +25,7 @@ export function newGame(mode = 'free') {
   const sys = {};
   for (const k of SYSTEMS) sys[k] = { dmg: 0, heat: 0, offlineUntil: 0, fire: false, fireProg: 0 };
   const s = {
-    t: 0, mode, over: null, alert: 'normal', gid: Math.random().toString(36).slice(2, 10),
+    t: 0, mode, over: null, gid: Math.random().toString(36).slice(2, 10),
     ship: { x: 0, y: 0, h: -Math.PI / 2, v: 0, turn: 0, throttle: 0.3, evadeUntil: 0, evadeReadyAt: 0, spoolUntil: 0, bumpAt: 0 },
     power: { engines: 3, weapons: 3, shields: 3, sensors: 3 },
     sys,
@@ -121,7 +121,7 @@ const liveEnemy = (s, id) => id == null ? undefined : s.enemies.find((x) => Stri
 // --------------------------------------------------------------- inputs
 const ALLOWED = {
   helm: ['turn', 'throttle', 'evade', 'jump'],
-  tactical: ['lock', 'freq', 'fireBeam', 'loadTube', 'fireTube', 'shields', 'alert'],
+  tactical: ['lock', 'freq', 'fireBeam', 'loadTube', 'fireTube', 'shields'],
   engineering: ['power', 'team', 'coolant'],
   science: ['scan', 'screen', 'dial', 'comms'],
 };
@@ -163,7 +163,6 @@ export function applyInput(s, role, a, v) {
       s.shields.up = !!v; addLog(s, v ? 'Shields up' : 'Shields DOWN'); did(s, role, v ? 'Shields up' : 'Shields down');
       if (v && s.dock.docked) undock(s, 'Shields raised. Docking clamps released');
       break;
-    case 'alert': s.alert = v === 'red' ? 'red' : 'normal'; did(s, role, s.alert === 'red' ? 'Red alert' : 'Stood down from red alert'); break;
     case 'power': {
       const { sys, value, delta } = v || {};
       if (!SYSTEMS.includes(sys)) break;
@@ -486,7 +485,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s) },
+    t: r1(s.t), mode: s.mode, over: s.over, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s) },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,

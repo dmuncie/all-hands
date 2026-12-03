@@ -44,7 +44,6 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: .02em; }
 .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .log { position: absolute; left: 20px; bottom: 16px; width: min(440px, 30%); font-size: 17px; pointer-events: none; }
 .log div { background: rgba(7, 11, 18, .7); padding: 4px 10px; margin-top: 4px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; }
-.redalert .hud { background: #3a0d12; border-color: var(--bad); }
 .lobby { position: absolute; inset: 0; background: rgba(7, 11, 18, .92); display: grid; place-items: center; z-index: 5; }
 .lobby-inner { display: grid; grid-template-columns: auto 1fr; gap: 48px; align-items: center; max-width: 1100px; padding: 24px; }
 .qr { background: #fff; padding: 14px; border-radius: 12px; width: 260px; height: 260px; display: grid; place-items: center; }

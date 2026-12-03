@@ -234,8 +234,7 @@ export function startHost(app) {
     const stage = $('stage');
     if (lastHull != null && v.hull < lastHull && running) { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
     lastHull = v.hull;
-    $('h-alert').textContent = v.alert === 'red' ? 'RED ALERT' : (v.ship.spool ? `JUMP IN ${Math.ceil(v.ship.spool)}` : '');
-    $('host').classList.toggle('redalert', v.alert === 'red');
+    $('h-alert').textContent = v.ship.spool ? `JUMP IN ${Math.ceil(v.ship.spool)}` : '';
     $('h-time').textContent = fmt(running ? (performance.now() - startedAt) / 1000 : 0);
     $('log').innerHTML = v.log.slice(-5).map((l) => `<div>${escapeHtml(l.text)}</div>`).join('');
     // objective, banner, hail

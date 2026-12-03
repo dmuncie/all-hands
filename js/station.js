@@ -293,13 +293,12 @@ const BUILD = {
       <div class="panel tight"><h3>Torpedoes: <b id="torps">0</b> in the magazine</h3><div class="grid2" id="tubes"></div></div>
       <div class="panel tight shieldsum" title="Our shields"><div class="shrow"><span>Front</span><div class="bar"><i id="shf"></i></div><b id="shfp">100%</b></div>
         <div class="shrow"><span>Aft</span><div class="bar"><i id="sha"></i></div><b id="shap">100%</b></div></div>
-      <div class="grid2"><button class="btn" id="shields">Shields up</button><button class="btn danger" id="alert">Red alert</button></div>`;
+      <button class="btn" id="shields">Shields up</button>`;
     const $ = (id) => body.querySelector('#' + id);
     for (const b of body.querySelectorAll('[data-freq]')) b.addEventListener('click', () => send('freq', b.dataset.freq));
     $('beam').addEventListener('click', () => send('fireBeam'));
-    let shieldsUp = true, red = false;
+    let shieldsUp = true;
     $('shields').addEventListener('click', () => send('shields', !shieldsUp));
-    $('alert').addEventListener('click', () => send('alert', red ? 'normal' : 'red'));
     // These lists re-render 10 times a second, so act on pointerdown; a click could be lost mid-redraw.
     $('contacts').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-lock]'); if (b) { e.preventDefault(); send('lock', b.dataset.lock); } });
     $('tubes').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-tube]'); if (b && !b.disabled) { e.preventDefault(); send(b.dataset.act, Number(b.dataset.tube)); } });
@@ -320,7 +319,7 @@ const BUILD = {
           ? `<button class="btn on" data-tube="${i}" data-act="fireTube">Fire tube ${i + 1}</button>`
           : t.state === 'loading' ? `<button class="btn" disabled>Loading ${Math.round(t.prog * 100)}%</button>`
           : `<button class="btn role" data-tube="${i}" data-act="loadTube" ${s.tac.torps ? '' : 'disabled'}>Load tube ${i + 1}</button>`).join(''));
-        shieldsUp = s.shields.up; red = s.alert === 'red';
+        shieldsUp = s.shields.up;
         // Our shields, as % of max. Tactical reads these out to the Captain.
         for (const [side, bar, txt] of [['front', 'shf', 'shfp'], ['aft', 'sha', 'shap']]) {
           const pct = shieldsUp ? Math.round((s.shields[side] / (s.shields.max || 70)) * 100) : 0;
@@ -328,7 +327,6 @@ const BUILD = {
           $(txt).textContent = shieldsUp ? pct + '%' : 'down';
         }
         $('shields').textContent = shieldsUp ? 'Shields up' : 'Shields DOWN'; $('shields').classList.toggle('on', shieldsUp);
-        $('alert').textContent = red ? 'Cancel red alert' : 'Red alert';
       },
     };
   },
