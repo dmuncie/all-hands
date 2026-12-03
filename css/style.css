@@ -286,3 +286,11 @@ body.in-station input, body.in-station textarea { -webkit-user-select: text; use
 
 /* Science: scanned contact hull bar */
 .contact .bar i.hp { background: var(--good); } .contact .bar i.mid { background: var(--warn); } .contact .bar i.lo { background: var(--bad); }
+/* Engineering: what each system's power does right now */
+.sysrow .fx { font-size: 11.5px; line-height: 14px; height: 14px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 1px 2px; }
+.sysrow .bot .mini { white-space: nowrap; }
+@media (max-height: 600px) {
+  .sysrow .fx { height: 12px; line-height: 12px; font-size: 10.5px; margin: 0 0 0 2px; }
+  .sysrow .top .btn.pm { min-height: 40px; }
+  .sysrow { gap: 2px; }
+}

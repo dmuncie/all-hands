@@ -83,6 +83,17 @@ export const eff = (s, k) => (s.t < s.sys[k].offlineUntil ? 0 : Math.min(s.power
 const f = (s, k) => 0.4 + 0.2 * eff(s, k);
 export const shieldMax = (s) => 40 + 10 * eff(s, 'shields');
 export const sensorRange = (s) => 300 + 100 * eff(s, 'sensors');
+// How far out Science picks up an incoming torpedo. Power 3 gives about 4 seconds of warning, power 6 about
+// 6, power 1 barely 2: low sensors turn "3, 2, 1, evade" into "evade now!". Ships see it no sooner than this.
+export const torpDetect = (s) => 120 + 60 * eff(s, 'sensors');
+// Plain-language effect of each system's power, for the Engineering screen.
+export function effectText(s, k) {
+  const m = f(s, k);
+  if (k === 'engines') return `Speed ${Math.round(70 * m)} · turn ${Math.round(m * 100)}%`;
+  if (k === 'weapons') return `Beams ${(4 / m).toFixed(1)}s · reload ${(6 / m).toFixed(1)}s`;
+  if (k === 'shields') return `Max ${shieldMax(s)} · +${(0.5 * eff(s, 'shields')).toFixed(1)}/s`;
+  return `Scan ${(6 / m).toFixed(1)}s · torp warning ${Math.max(0, (torpDetect(s) - TORP_HIT_R) / ENEMY_TORP_SPEED).toFixed(1)}s`;
+}
 export const BEAM_RANGE = 520, LOCK_RANGE = 700, DOCK_SPEED = 5;
 // Enemy torpedo pacing. Built around people talking: Science sees the wind-up (ARM)
 // and the launch, says it out loud, and Helm still has time to react.
@@ -475,11 +486,11 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R },
+    t: r1(s.t), mode: s.mode, over: s.over, alert: s.alert, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s) },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,
-    sys: Object.fromEntries(SYSTEMS.map((k) => [k, { dmg: r0(s.sys[k].dmg), heat: r0(s.sys[k].heat), off: r1(Math.max(0, s.sys[k].offlineUntil - s.t)), fire: s.sys[k].fire, fireProg: r1(s.sys[k].fireProg), max: maxPips(s, k), eff: eff(s, k) }])),
+    sys: Object.fromEntries(SYSTEMS.map((k) => [k, { dmg: r0(s.sys[k].dmg), heat: r0(s.sys[k].heat), off: r1(Math.max(0, s.sys[k].offlineUntil - s.t)), fire: s.sys[k].fire, fireProg: r1(s.sys[k].fireProg), max: maxPips(s, k), eff: eff(s, k), fx: effectText(s, k) }])),
     teams: s.teams,
     coolant: { charges: s.coolant.charges, next: s.coolant.nextAt ? r0(s.coolant.nextAt - s.t) : 0 },
     shields: { front: r0(s.shields.front), aft: r0(s.shields.aft), up: s.shields.up, max: shieldMax(s) },
@@ -488,7 +499,8 @@ export function snapshot(s) {
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
     enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
-    torps: s.torps.map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
+    // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
+    torps: s.torps.filter((p) => p.owner !== 'enemy' || dist(p, ship) <= torpDetect(s)).map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),
     debris: s.debris,
     relay: s.relay && { x: s.relay.x, y: s.relay.y, r: s.relay.r, name: s.relay.name, scanned: s.relay.scanned, scanProg: r1(s.relay.scanProg), lifeSigns: s.relay.scanned ? s.relay.lifeSigns : null },

@@ -2,12 +2,12 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, torpDetect, dist, bearing, angDiff, tell, addLog } from './sim.js';
 
 // Bot Science counts torpedoes in for a human Helm: "3", "2", "1, EVADE NOW", timed to the evasive window.
 function countdown(s, mem) {
   for (const p of s.torps) {
-    if (p.owner !== 'enemy') continue;
+    if (p.owner !== 'enemy' || dist(p, s.ship) > torpDetect(s)) continue; // not on Science's screen yet
     const eta = torpEta(s.ship, p); if (eta == null) continue;
     const left = eta - EVADE_TIME;
     // "1" lands as the window opens, so Helm can press on it.
@@ -234,7 +234,7 @@ const BOTS = {
     const b = beat(s);
     const plan = b === 'escape' || (s.mission && s.mission.jumpAllowed && b !== 'brief')
       ? { engines: 4, weapons: 2, shields: 3, sensors: 3 }
-      : inCombat(s) ? { engines: 3, weapons: 4, shields: 3, sensors: 2 }
+      : inCombat(s) ? { engines: 3, weapons: 3, shields: 3, sensors: 3 } // sensors 3 keeps about 4 s of torpedo warning
       : { engines: 3, weapons: 3, shields: 3, sensors: 3 };
     if (b === 'brief') plan.engines = 3;
     // One step at a time, like a person tapping: free power first, then spend it.

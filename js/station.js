@@ -20,9 +20,9 @@ const HOWTO = {
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
     'Load and fire torpedoes from 2 tubes. You run the shields: raise and drop them (down to dock), and call out their strength. The main screen doesn\'t show the numbers, so the Captain is counting on you.'],
   engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
-    'Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
+    'Each row shows what its power does right now. Sensors set how early Science sees torpedoes coming: starve them and the warning drops to a second. Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
-  science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept.',
+  science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept. Torpedoes show up sooner with more sensor power: if your warning is short, ask Engineering.',
     'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evade on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
 };
@@ -340,7 +340,8 @@ const BUILD = {
       <div class="panel grow col" id="systems">${SYSTEMS.map((k) => `
         <div class="sysrow" data-sys="${k}">
           <div class="top"><div class="nm"><span class="name">${k}</span><span class="st" data-status></span></div><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
-          <div class="bot"><div class="mini">Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div class="mini">Health <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
+          <div class="fx" data-fx></div>
+          <div class="bot"><div class="mini">Heat <span data-heatv></span><div class="bar heat"><i data-heat></i></div></div><div class="mini">HP <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
             <button class="btn sm fix" data-team="0">Fix 1</button><button class="btn sm fix" data-team="1">Fix 2</button><button class="btn sm" data-cool>Cool</button></div>
         </div>`).join('')}</div>`;
     const $ = (id) => body.querySelector('#' + id);
@@ -366,6 +367,7 @@ const BUILD = {
         $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front}/${s.shields.aft}` : 'DOWN';
         for (const row of body.querySelectorAll('[data-sys]')) {
           const k = row.dataset.sys, y = s.sys[k];
+          const fx = row.querySelector('[data-fx]'); if (fx.textContent !== y.fx) fx.textContent = y.fx;
           row.querySelectorAll('[data-pip]').forEach((p, i) => { p.className = (i < s.power[k] ? 'on ' : '') + (i >= 4 ? 'oc ' : '') + (i >= y.max ? 'x' : ''); });
           row.querySelector('[data-heat]').style.width = y.heat + '%'; row.querySelector('[data-heatv]').textContent = y.heat + '%';
           row.querySelector('[data-hp]').style.width = (100 - y.dmg) + '%'; row.querySelector('[data-hpv]').textContent = (100 - y.dmg) + '%';
