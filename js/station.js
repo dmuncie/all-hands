@@ -281,7 +281,7 @@ const BUILD = {
         $('jump').textContent = s.ship.spool ? `Jumping ${Math.ceil(s.ship.spool)}s` : 'Jump';
         if (!thrHeld && performance.now() - thrTouchedAt > 800) { thr.value = Math.round(s.ship.throttle * 100); $('thr').textContent = Math.round(s.ship.throttle * 100); }
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (Math.min(W, H) / 2) / 520, blipsOnly: true, hideEnemyTorps: true, grid: true }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, scale: (Math.min(W, H) / 2) / 520, blipsOnly: true, hideEnemyTorps: true, grid: true, edge: true }); },
     };
   },
 
@@ -479,7 +479,7 @@ const BUILD = {
         p.dials.forEach((d, i) => { const el = $('dv' + i); el.textContent = d; el.classList.toggle('ok', !!p.target && d === p.target[i]); });
         $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : (p.why || '');
       },
-      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, compact: true, scale: (Math.min(W, H) / 2) / 720, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }] }); },
+      draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, compact: true, scale: (Math.min(W, H) / 2) / 720, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }], edge: true }); },
     };
   },
 };

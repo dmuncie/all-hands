@@ -112,7 +112,7 @@ export function drawTactical(ctx, W, H, v, opt) {
       if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }
-  if (opt.edge) edgeArrows(ctx, W, H, cx, cy, P, v, opt.edge, now);
+  if (opt.edge) edgeArrows(ctx, W, H, cx, cy, P, v, Array.isArray(opt.edge) ? opt.edge : [], now, { phone: !Array.isArray(opt.edge), blips: opt.blipsOnly });
   const me = big ? 48 : 30;
   if (!D3) drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
@@ -126,13 +126,18 @@ export function drawTactical(ctx, W, H, v, opt) {
 // Arrows at the screen edge for ships and stations that are off screen: red for Ironwake, grey for
 // surrendering ships, blue for the relay and friendlies. avoid: screen rects covered by panels, so the
 // arrow slides inward until it's clear of them.
-function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now) {
+// Phones get shorter labels (class instead of full name); Helm only sees blips, so contacts stay anonymous there.
+const SHORT = { destroyer: 'Destroyer', frigate: 'Frigate', cruiser: 'Dreadnought', platform: 'Sentry' };
+function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now, o = {}) {
   const items = [];
-  if (v.relay) items.push({ o: v.relay, name: v.relay.name, color: '#5cc8ff' });
+  if (v.relay) items.push({ o: v.relay, name: o.phone ? 'Relay' : v.relay.name, color: '#5cc8ff' });
   for (const f of v.friendlies || []) items.push({ o: f, name: f.name, color: '#5cc8ff' });
-  for (const e of v.enemies || []) items.push({ o: e, name: e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? e.name : 'Unknown contact', color: e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' });
-  const m = 26, top = 62, inRect = (x, y) => avoid.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10);
-  ctx.font = '13px Chakra Petch, sans-serif';
+  for (const e of v.enemies || []) {
+    const nm = o.blips ? 'Contact' : o.phone ? (e.scanned ? SHORT[e.type] || 'Contact' : 'Unknown') : e.scanned ? e.name : 'Unknown contact';
+    items.push({ o: e, name: e.passive && !o.blips ? `${nm} (surrendering)` : nm, color: o.blips ? '#c9d4e3' : e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' && !o.blips });
+  }
+  const m = o.phone ? 14 : 26, top = o.phone ? 14 : 62, inRect = (x, y) => avoid.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10);
+  ctx.font = o.phone ? '11px Chakra Petch, sans-serif' : '13px Chakra Petch, sans-serif';
   const used = [];
   for (const it of items) {
     const [x, y] = P(it.o);
@@ -144,7 +149,7 @@ function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now) {
     const k = Math.min(tx, ty);
     let ax = cx + dx * k, ay = cy + dy * k;
     for (let i = 0; i < 120 && inRect(ax, ay); i++) { ax -= Math.cos(a) * 6; ay -= Math.sin(a) * 6; }
-    const s = it.big ? 15 : 11, pulse = 0.75 + 0.25 * Math.sin(now * 4);
+    const s = (it.big ? 15 : 11) * (o.phone ? 0.8 : 1), pulse = 0.75 + 0.25 * Math.sin(now * 4);
     ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.globalAlpha = pulse;
     ctx.fillStyle = it.color; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.7, -s * 0.75); ctx.lineTo(-s * 0.3, 0); ctx.lineTo(-s * 0.7, s * 0.75); ctx.closePath(); ctx.stroke(); ctx.fill();
@@ -152,12 +157,18 @@ function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now) {
     // name and distance, on the inner side of the arrow
     const d = Math.hypot(it.o.x - v.ship.x, it.o.y - v.ship.y), txt = `${it.name} ${d >= 1000 ? (d / 1000).toFixed(1) + 'k' : Math.round(d)} m`;
     const tw = ctx.measureText(txt).width;
-    let lx = ax - Math.cos(a) * (s + 8) - (Math.cos(a) > 0.3 ? tw : Math.cos(a) < -0.3 ? 0 : tw / 2), ly = ay - Math.sin(a) * (s + 10) + 4;
+    // Try spots around the arrow (inward first) and take the first that's on screen, clear of panels and other labels.
+    const side = Math.abs(ax - m) < 1 || Math.abs(ax - (W - m)) < 1;
+    const inward = side ? [ax < W / 2 ? ax + s + 6 : ax - s - 6 - tw, ay + 4] : [ax - tw / 2, ay < H / 2 ? ay + s + 14 : ay - s - 6];
+    const spots = [inward, [ax + s + 6, ay + 4], [ax - s - 6 - tw, ay + 4], [ax - tw / 2, ay + s + 14], [ax - tw / 2, ay - s - 6]];
+    const clear = ([x0, y0]) => x0 > 4 && x0 + tw < W - 4 && y0 - 13 > 0 && y0 + 5 < H
+      && !avoid.some((r) => x0 - 4 < r.x + r.w && x0 + tw + 4 > r.x && y0 - 13 < r.y + r.h && y0 + 5 > r.y)
+      && !used.some((u) => Math.abs(u.y - y0) < 19 && x0 < u.x + u.w + 6 && x0 + tw + 6 > u.x);
+    let [lx, ly] = spots.find(clear) || inward;
     lx = Math.max(6, Math.min(W - tw - 6, lx));
-    // don't stack labels on top of each other
-    for (let i = 0; i < 6 && used.some((u) => Math.abs(u.y - ly) < 19 && lx < u.x + u.w + 6 && lx + tw + 6 > u.x); i++) ly += ay > H / 2 ? -20 : 20;
+    for (let i = 0; i < 6 && !clear([lx, ly]); i++) ly += ay > H / 2 ? -20 : 20;
     used.push({ x: lx, y: ly, w: tw });
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(lx - 4, ly - 13, tw + 8, 18);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(lx - 4, ly - (o.phone ? 11 : 13), tw + 8, o.phone ? 15 : 18);
     ctx.fillStyle = it.color; ctx.fillText(txt, lx, ly);
   }
 }
