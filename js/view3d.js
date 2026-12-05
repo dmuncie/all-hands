@@ -1,28 +1,30 @@
-// 3D layer for the main screen (host only). Draws the ships, relay, sentry and debris with three.js
+// 3D layer for the main screen (host only). Draws the ships, relay, sentry and asteroids with three.js
 // underneath the 2D canvas, which still draws labels, rings, torpedoes, beams and explosions on top.
-// Models are CC0: Quaternius (Ultimate Spaceships, Ultimate Space Kit) and Kenney (Space Kit).
+// Ships, the relay station and the asteroids are Hard Burn Games' own models (Draco-compressed GLBs).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
-const SHIP_FILES = { player: 'player', raider: 'raider', interceptor: 'interceptor', cruiser: 'cruiser' };
-const ROCK_FILES = ['rock1', 'rock2']; // Kenney meteors (round). The rest are generated below.
-const WRECK_FILES = ['wreck1'];
-// relay and sentry are kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions) plus Quaternius solar wings.
+// Player: Accord light cruiser. Corsairs fly Ironwake hulls. The sim calls the Dreadnought 'cruiser'.
+const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought' };
+const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
+// relay: Accord Hub station. The sentry is kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions).
 const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
 // Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
 // measured from rear renders: [x, y, z, size]. One glow per nozzle.
 const ENGINES = {
-  player: [[-0.14, 0, -0.49, 1], [0.14, 0, -0.49, 1]],
-  raider: [[-0.165, 0.09, -0.44, 0.8], [0.165, 0.09, -0.44, 0.8]],
-  interceptor: [[0, 0.01, -0.49, 1.3]],
-  cruiser: [[-0.03, -0.026, -0.49, 0.45], [0.03, -0.026, -0.49, 0.45]],
+  player: [[-0.038, -0.034, -0.49, 0.8], [0.038, -0.034, -0.49, 0.8]],
+  destroyer: [[-0.049, -0.088, -0.49, 0.6], [0, -0.088, -0.49, 0.6], [0.049, -0.088, -0.49, 0.6]],
+  frigate: [[-0.045, -0.06, -0.49, 0.55], [0, -0.06, -0.49, 0.55], [0.045, -0.06, -0.49, 0.55], [-0.15, -0.065, -0.49, 0.5], [0.15, -0.065, -0.49, 0.5]],
+  cruiser: [-0.06, -0.039, -0.018, 0.018, 0.039, 0.06].map((x) => [x, -0.08, -0.49, 0.3]),
 };
-const PX = { player: 82, raider: 72, interceptor: 64, cruiser: 260, platform: 130 }; // sentry is tall, so its footprint is about half its size
+const PX = { player: 100, destroyer: 88, frigate: 66, cruiser: 280, platform: 130 }; // sentry is tall, so its footprint is about half its size
 // Size in world units for the forward (out the window) view.
-const FWD = { raider: 70, interceptor: 60, cruiser: 240, platform: 55 };
+const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55 };
 
+const HULL_GLOW = 0.3;  // lets the hull paint show in the dark so ships read against the rocks
+const ROCK_SHADE = 0.75; // asteroids a touch darker than the ships
 const hash = (id) => { let s = 0; for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0; return s; };
 const rnd = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
 
@@ -46,21 +48,14 @@ function tame(obj, glow = 0, tint = null) {
   });
   return obj;
 }
-// One flat-shaded geometry per rock model, for instancing.
-function rockGeometry(scene) {
+// One textured asteroid model -> { geo, mat } for instancing, centered and scaled to radius 1.
+function rockModel(scene) {
   scene.updateMatrixWorld(true);
-  const parts = [];
-  scene.traverse((m) => {
-    if (!m.isMesh) return;
-    let g = m.geometry.clone().applyMatrix4(m.matrixWorld);
-    g = g.index ? g.toNonIndexed() : g;
-    const out = new THREE.BufferGeometry(); out.setAttribute('position', g.getAttribute('position'));
-    parts.push(out);
-  });
-  const g = mergeGeometries(parts); g.computeBoundingSphere();
+  let mesh = null; scene.traverse((m) => { if (m.isMesh && !mesh) mesh = m; });
+  const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld); g.computeBoundingSphere();
   const c = g.boundingSphere.center, r = g.boundingSphere.radius;
-  g.translate(-c.x, -c.y, -c.z); g.scale(1 / r, 1 / r, 1 / r); g.computeVertexNormals();
-  return g;
+  g.translate(-c.x, -c.y, -c.z); g.scale(1 / r, 1 / r, 1 / r);
+  return { geo: g, mat: mesh.material };
 }
 // A lumpy, flat-shaded asteroid: a sphere pushed in and out by a few random bumps. Never a flat bottom.
 export function makeAsteroid(seed, detail = 1) {
@@ -94,9 +89,10 @@ export async function createView3D(canvas, base = 'models/') {
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-  const loader = new GLTFLoader();
+  const draco = new DRACOLoader().setDecoderPath('vendor/draco/').setDecoderConfig({ type: 'wasm' });
+  const loader = new GLTFLoader().setDRACOLoader(draco);
   const load = (n) => loader.loadAsync(base + n + '.glb').then((g) => g.scene);
-  const names = [...Object.values(SHIP_FILES), ...ROCK_FILES, ...WRECK_FILES, ...PROP_FILES];
+  const names = [...Object.values(SHIP_FILES), ...ROCK_FILES, ...PROP_FILES];
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)])));
 
   const scene = new THREE.Scene();
@@ -105,11 +101,9 @@ export async function createView3D(canvas, base = 'models/') {
   const rim = new THREE.DirectionalLight(0x6fb4ff, 0.9); rim.position.set(1, 0.6, 1.2); scene.add(rim); scene.add(rim.target);
   const fog = new THREE.Fog(0x070b12, 700, 2800);
 
-  // Ship templates: yaw group -> bank group -> normalized model (Quaternius ships face +Z).
+  // Ship templates: yaw group -> bank group -> normalized model. The models' bows point to -Z; turn them to +Z.
   const shipTpl = {};
-  // The Dreadnought is the white patrol corvette repainted in Corsair red and gunmetal (the white version is kept for friendly ships later).
-const TINT = { cruiser: 0x6e5252 };
-  for (const [k, f] of Object.entries(SHIP_FILES)) shipTpl[k] = normalize(tame(loaded[f], 0.45, TINT[k]));
+  for (const [k, f] of Object.entries(SHIP_FILES)) { const m = tame(loaded[f], HULL_GLOW); m.rotation.y = Math.PI; shipTpl[k] = normalize(m); }
   const glowTex = glowTexture();
   function makeShip(type) {
     const yaw = new THREE.Group(), bank = new THREE.Group(); yaw.add(bank);
@@ -136,25 +130,19 @@ const TINT = { cruiser: 0x6e5252 };
     return yaw;
   }
 
-  // Debris: instanced rocks plus some wreckage, grey so they read as space rock, not desert.
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, flatShading: true });
-  const wreckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.2, flatShading: true });
-  const rockGeos = [...ROCK_FILES.map((f) => rockGeometry(loaded[f])), ...[3, 17, 29, 41, 53, 67].map((s) => makeAsteroid(s))];
-  // Wreckage: a broken frame plus burnt-out hulks of the same ship models the Corsairs fly.
-  const wreckGeos = [...WRECK_FILES.map((f) => rockGeometry(loaded[f])), rockGeometry(loaded.raider), rockGeometry(loaded.interceptor), rockGeometry(loaded.cruiser)];
-  let debrisSig = '', debrisMeshes = [], debrisList = [];
+  // Asteroids: 12 textured models (4 shapes x carbon, metal-vein, silicate), instanced, one draw call each.
+  const rocks = ROCK_FILES.map((f) => rockModel(tame(loaded[f])));
+  let debrisSig = '', debrisMeshes = [];
   function buildDebris(debris) {
     for (const m of debrisMeshes) { scene.remove(m); m.dispose(); }
-    debrisMeshes = []; debrisList = [];
+    debrisMeshes = [];
     const buckets = new Map();
     for (const d of debris) {
-      const s = hash(d.id), R = rnd(s), wreck = s % 4 === 0;
-      const geos = wreck ? wreckGeos : rockGeos, gi = s % geos.length;
-      const keyName = (wreck ? 'w' : 'r') + gi;
-      if (!buckets.has(keyName)) buckets.set(keyName, { geo: geos[gi], mat: wreck ? wreckMat : rockMat, items: [] });
-      const shade = wreck ? 0.36 + R() * 0.14 : 0.2 + R() * 0.14;
-      buckets.get(keyName).items.push({ d, ax: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), a0: R() * 6.3, spin: (R() - 0.5) * 0.25,
-        elev: (R() * 2 - 1), color: wreck ? new THREE.Color(shade * 1.08, shade, shade * 0.92) : new THREE.Color(shade * 1.06, shade, shade * 0.96) });
+      const s = hash(d.id), R = rnd(s), gi = s % rocks.length;
+      if (!buckets.has(gi)) buckets.set(gi, { ...rocks[gi], items: [] });
+      const shade = ROCK_SHADE * (0.8 + R() * 0.3);
+      buckets.get(gi).items.push({ d, ax: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), a0: R() * 6.3, spin: (R() - 0.5) * 0.25,
+        elev: (R() * 2 - 1), color: new THREE.Color(shade, shade, shade) });
     }
     for (const { geo, mat, items } of buckets.values()) {
       const m = new THREE.InstancedMesh(geo, mat, items.length);
@@ -210,7 +198,7 @@ const TINT = { cruiser: 0x6e5252 };
       let g = ships.get(e.id);
       // ids restart every game (E1, E2...), so a remembered model may belong to a different ship type: rebuild it
       if (g && g.userData.type !== e.type) { scene.remove(g); ships.delete(e.id); g = null; }
-      if (!g) { g = e.type === 'platform' ? makeSentry() : makeShip(SHIP_FILES[e.type] ? e.type : 'raider'); g.userData.type = e.type; ships.set(e.id, g); scene.add(g); }
+      if (!g) { g = e.type === 'platform' ? makeSentry() : makeShip(SHIP_FILES[e.type] ? e.type : 'frigate'); g.userData.type = e.type; ships.set(e.id, g); scene.add(g); }
       const u = g.userData, prevH = u.sh == null ? e.h : u.sh;
       u.sh = u.sh == null ? e.h : ease(u.sh, e.h, 5, dt);
       const rate = dt ? Math.atan2(Math.sin(u.sh - prevH), Math.cos(u.sh - prevH)) / dt : 0; // turn rate, radians per second

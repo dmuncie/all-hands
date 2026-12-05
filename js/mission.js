@@ -74,9 +74,9 @@ function arrive(s) {
   // Ambushers hide in the debris near the relay; a cloaked sentry waits behind it and only shows itself once we dock.
   // They wait past the debris, so the fight starts in open space once Helm clears the rocks.
   m.ambushers = [
-    spawnEnemy(s, 'raider', { x: -460, y: -1680, dormant: true, hidden: true }).id,
-    spawnEnemy(s, 'raider', { x: 320, y: -1920, dormant: true, hidden: true }).id,
-    spawnEnemy(s, 'interceptor', { x: 520, y: -1520, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'frigate', { x: -460, y: -1680, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'destroyer', { x: 320, y: -1920, dormant: true, hidden: true }).id,
+    spawnEnemy(s, 'frigate', { x: 520, y: -1520, dormant: true, hidden: true }).id,
   ];
   m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, cloaked: true }).id;
   m.jumpAllowed = false;
@@ -109,7 +109,7 @@ export function missionStep(s, dt) {
       // The spec's scripted fire: if nothing has burned yet, a conduit ruptures 25 seconds in.
       if (!m.scriptedFire && s.t - m.ambushAt > 25) { m.scriptedFire = true; if (!s.stats.fires) { startFire(s, 'weapons'); addLog(s, 'Power conduit ruptured in Weapons!'); } }
       if (!m.offered && active.length) {
-        const hurt = active.find((e) => e.hull <= e.maxHull * 0.4);
+        const hurt = active.find((e) => e.type === 'destroyer' && e.hull <= e.maxHull * 0.4); // only the destroyer's captain offers to surrender
         if (hurt) {
           m.offered = true; hurt.passive = true;
           const stood = s.torps.filter((p) => p.owner === 'ship' && p.target === hurt.id);

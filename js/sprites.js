@@ -103,7 +103,7 @@ export function drawEnemy(ctx, x, y, h, type, size, o = {}) {
   if (type === 'cruiser') for (const py of [-0.18, 0, 0.18]) { ctx.beginPath(); ctx.moveTo(-0.9, py - 0.06); ctx.lineTo(-0.9 - fl, py); ctx.lineTo(-0.9, py + 0.06); ctx.fill(); }
   else { ctx.beginPath(); ctx.moveTo(-0.6, -0.07); ctx.lineTo(-0.6 - fl, 0); ctx.lineTo(-0.6, 0.07); ctx.fill(); }
   ctx.shadowBlur = 0;
-  if (type === 'interceptor') {
+  if (type === 'frigate') {
     ctx.fillStyle = dark; ctx.fill(INTERCEPTOR.finL); ctx.fill(INTERCEPTOR.finR);
     ctx.fillStyle = red; ctx.fill(INTERCEPTOR.body);
     ctx.fillStyle = passive ? '#e6edf7' : '#ffd166'; ctx.fill(INTERCEPTOR.eye);
@@ -120,7 +120,7 @@ export function drawEnemy(ctx, x, y, h, type, size, o = {}) {
     const blink = Math.sin(t * 3) > 0.3; // running lights
     ctx.fillStyle = blink ? '#ff4d4d' : '#5a1a1a';
     for (const [lx, ly] of [[0.62, 0.3], [0.62, -0.3], [-0.85, 0.3], [-0.85, -0.3]]) { ctx.beginPath(); ctx.arc(lx, ly, 0.035, 0, Math.PI * 2); ctx.fill(); }
-  } else { // raider
+  } else { // destroyer
     ctx.fillStyle = dark; ctx.fill(RAIDER.bladeL); ctx.fill(RAIDER.bladeR); ctx.fill(RAIDER.spike);
     ctx.fillStyle = red; ctx.fill(RAIDER.body);
     ctx.strokeStyle = passive ? '#e6edf7' : '#ff8a3d'; ctx.beginPath(); ctx.moveTo(0.6, 0); ctx.lineTo(-0.4, 0); ctx.stroke();

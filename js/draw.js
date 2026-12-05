@@ -104,7 +104,7 @@ export function drawTactical(ctx, W, H, v, opt) {
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
-    const size = { raider: 28, interceptor: 20, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64) * (D3 ? 1.45 : 1); // 3D models are drawn bigger
+    const size = { destroyer: 30, frigate: 22, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64) * (D3 ? 1.45 : 1); // 3D models are drawn bigger
     if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
@@ -168,7 +168,7 @@ export function drawForward(ctx, W, H, v, t, part) {
     const drift = kind === 'enemy' ? Math.sin(t * 0.7 + (o.id || 0)) * 4 : 0;
     const x = W / 2 + (d / (fov / 2)) * W / 2, y = Math.max(-H, Math.min(2 * H, H / 2 + elev * near * 6 + drift));
     if (kind === 'enemy') {
-      const size = Math.max(14, near * ({ raider: 3, interceptor: 2.2, cruiser: 6.5, platform: 3 }[o.type] || 3));
+      const size = Math.max(14, near * ({ destroyer: 3.2, frigate: 2.4, cruiser: 6.5, platform: 3 }[o.type] || 3));
       drawEnemy(ctx, x, y, (o.h - ship.h) - Math.PI / 2, o.type, size, { t, passive: o.passive });
     } else if (kind === 'rock') drawDebris(ctx, x, y, o, Math.max(3, near * o.r / 14), t);
     else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, dockOpen: v.dock && v.dock.allowed });
