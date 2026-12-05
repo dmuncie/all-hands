@@ -215,7 +215,15 @@ export function startHost(app) {
       try { view3d.render(rv, mode, W, H, scale, now); } catch (e) { console.warn('3D render failed, back to 2D', e); view3d = null; $('gl').style.display = 'none'; }
     }
     if (mode === 'forward') drawForward(ctx, W, H, rv, now, view3d ? 'overlay' : undefined);
-    else drawTactical(ctx, W, H, rv, { simT: game.t, scale, three: !!view3d, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0 });
+    else {
+      // panels over the screen: off-screen arrows steer clear of them
+      const base = $('screen').getBoundingClientRect(), edge = [];
+      for (const el of document.querySelectorAll('#host .hud, #objective, #crew, #log, #corner, #tv-comms')) {
+        if (el.classList.contains('hidden')) continue;
+        const r = el.getBoundingClientRect(); if (r.width && r.height) edge.push({ x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
+      }
+      drawTactical(ctx, W, H, rv, { simT: game.t, scale, three: !!view3d, labels: true, grid: true, hideEnemyTorps: true, arc: mode === 'tactical' ? BEAM_RANGE : 0, edge });
+    }
     // Torpedoes are Science's to call, so the main screen only says they're coming, not when they'll land.
     const inc = v.torps.filter((p) => p.o === 'e').length;
     $('h-inc').textContent = inc ? `INCOMING TORPEDO${inc > 1 ? 'S x' + inc : ''}` : '';

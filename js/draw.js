@@ -112,6 +112,7 @@ export function drawTactical(ctx, W, H, v, opt) {
       if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }
+  if (opt.edge) edgeArrows(ctx, W, H, cx, cy, P, v, opt.edge, now);
   const me = big ? 48 : 30;
   if (!D3) drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
@@ -119,6 +120,45 @@ export function drawTactical(ctx, W, H, v, opt) {
   for (const f of v.fx || []) {
     if (f.k === 'boom') { const [x, y] = P(f); drawBoom(ctx, x, y, f.big ? (big ? 30 : 20) : (big ? 16 : 11), fxFrac(f), (f.x || 0) % 7, LITE); }
     else if (f.k === 'shield') drawShieldHit(ctx, cx, cy, ship.h, me, f.side, fxFrac(f));
+  }
+}
+
+// Arrows at the screen edge for ships and stations that are off screen: red for Ironwake, grey for
+// surrendering ships, blue for the relay and friendlies. avoid: screen rects covered by panels, so the
+// arrow slides inward until it's clear of them.
+function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now) {
+  const items = [];
+  if (v.relay) items.push({ o: v.relay, name: v.relay.name, color: '#5cc8ff' });
+  for (const f of v.friendlies || []) items.push({ o: f, name: f.name, color: '#5cc8ff' });
+  for (const e of v.enemies || []) items.push({ o: e, name: e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? e.name : 'Unknown contact', color: e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' });
+  const m = 26, top = 62, inRect = (x, y) => avoid.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10);
+  ctx.font = '13px Chakra Petch, sans-serif';
+  const used = [];
+  for (const it of items) {
+    const [x, y] = P(it.o);
+    if (x > 0 && x < W && y > 0 && y < H && !inRect(x, y)) continue; // visible, and not hidden behind a panel
+    const dx = x - cx, dy = y - cy, a = Math.atan2(dy, dx);
+    // where the line from the ship to the target crosses the inset screen edge
+    const tx = dx > 0 ? (W - m - cx) / dx : dx < 0 ? (m - cx) / dx : Infinity;
+    const ty = dy > 0 ? (H - m - cy) / dy : dy < 0 ? (top - cy) / dy : Infinity;
+    const k = Math.min(tx, ty);
+    let ax = cx + dx * k, ay = cy + dy * k;
+    for (let i = 0; i < 120 && inRect(ax, ay); i++) { ax -= Math.cos(a) * 6; ay -= Math.sin(a) * 6; }
+    const s = it.big ? 15 : 11, pulse = 0.75 + 0.25 * Math.sin(now * 4);
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.globalAlpha = pulse;
+    ctx.fillStyle = it.color; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.7, -s * 0.75); ctx.lineTo(-s * 0.3, 0); ctx.lineTo(-s * 0.7, s * 0.75); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.restore();
+    // name and distance, on the inner side of the arrow
+    const d = Math.hypot(it.o.x - v.ship.x, it.o.y - v.ship.y), txt = `${it.name} ${d >= 1000 ? (d / 1000).toFixed(1) + 'k' : Math.round(d)} m`;
+    const tw = ctx.measureText(txt).width;
+    let lx = ax - Math.cos(a) * (s + 8) - (Math.cos(a) > 0.3 ? tw : Math.cos(a) < -0.3 ? 0 : tw / 2), ly = ay - Math.sin(a) * (s + 10) + 4;
+    lx = Math.max(6, Math.min(W - tw - 6, lx));
+    // don't stack labels on top of each other
+    for (let i = 0; i < 6 && used.some((u) => Math.abs(u.y - ly) < 19 && lx < u.x + u.w + 6 && lx + tw + 6 > u.x); i++) ly += ay > H / 2 ? -20 : 20;
+    used.push({ x: lx, y: ly, w: tw });
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(lx - 4, ly - 13, tw + 8, 18);
+    ctx.fillStyle = it.color; ctx.fillText(txt, lx, ly);
   }
 }
 
