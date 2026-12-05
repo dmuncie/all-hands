@@ -5,11 +5,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
-// Player: Accord light cruiser. Corsairs fly Ironwake hulls. The sim calls the Dreadnought 'cruiser'.
+// Player: Accord light cruiser. Enemies are the Ironwake faction. The sim calls the Dreadnought 'cruiser'.
 const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought' };
 const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
-// relay: Accord Hub station. The sentry is kitbashed from the CC0 Spaceship Blocks Collection (Fertile Soil Productions).
-const PROP_FILES = ['relay', 'sentry_drum', 'sentry_gun'];
+// relay: Accord Hub station. sentry: Ironwake torpedo sentry (Body plus a Head that turns to aim).
+const PROP_FILES = ['relay', 'sentry'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
 // Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
 // measured from rear renders: [x, y, z, size]. One glow per nozzle.
@@ -19,7 +19,7 @@ const ENGINES = {
   frigate: [[-0.045, -0.06, -0.49, 0.55], [0, -0.06, -0.49, 0.55], [0.045, -0.06, -0.49, 0.55], [-0.15, -0.065, -0.49, 0.5], [0.15, -0.065, -0.49, 0.5]],
   cruiser: [-0.06, -0.039, -0.018, 0.018, 0.039, 0.06].map((x) => [x, -0.08, -0.49, 0.3]),
 };
-const PX = { player: 100, destroyer: 88, frigate: 66, cruiser: 280, platform: 130 }; // sentry is tall, so its footprint is about half its size
+const PX = { player: 100, destroyer: 88, frigate: 66, cruiser: 280, platform: 110 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
 const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55 };
 
@@ -116,17 +116,11 @@ export async function createView3D(canvas, base = 'models/') {
   }
   // Relay: domed habitat on a ribbed hub, arms out to two solar wings, a dish, and a docking runway.
   const relayTpl = normalize(tame(loaded.relay));
-  // Sentry: a free-floating double turret. Two ribbed drums back to back, a heavy cannon on top and one underneath.
-  // Both cannons turn to face the sentry's heading. Scaled so its longest side is 1, like the ships.
+  // Sentry: Ironwake torpedo platform. The Head turns on its turntable to face the sentry's heading; at rest it faces -Z.
   function makeSentry() {
-    const yaw = new THREE.Group(), body = new THREE.Group();
-    body.add(tame(loaded.sentry_drum.clone(true)));
-    const under = tame(loaded.sentry_drum.clone(true)); under.rotation.z = Math.PI; body.add(under);
-    const top = new THREE.Group(); top.position.y = 1.95; top.scale.setScalar(1.35); top.add(tame(loaded.sentry_gun.clone(true))); body.add(top);
-    const flip = new THREE.Group(); flip.rotation.z = Math.PI; body.add(flip);
-    const bot = new THREE.Group(); bot.position.y = 1.95; bot.scale.setScalar(1.35); bot.add(tame(loaded.sentry_gun.clone(true))); flip.add(bot);
-    const n = normalize(body); yaw.add(n);
-    yaw.userData.guns = [top, bot];
+    const yaw = new THREE.Group(), body = tame(loaded.sentry.clone(true));
+    yaw.add(normalize(body));
+    yaw.userData.head = body.getObjectByName('Head');
     return yaw;
   }
 
@@ -205,7 +199,7 @@ export async function createView3D(canvas, base = 'models/') {
       u.bank = (u.bank || 0) + (Math.max(-0.6, Math.min(0.6, rate * 0.35)) - (u.bank || 0)) * (1 - Math.exp(-6 * dt));
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
       g.position.set(e.x, forward ? Math.sin(t * 0.7 + (hash(e.id) % 628) / 100) * 4  /* ids are text like "E2": hash them, never add them to a number */ : 0, e.y); g.scale.setScalar(s);
-      if (e.type === 'platform') { g.rotation.y = 0; const [top, bot] = g.userData.guns; top.rotation.y = yawOf(e.h); bot.rotation.y = -yawOf(e.h); /* the lower gun is upside down */ }
+      if (e.type === 'platform') { g.rotation.y = 0; g.userData.head.rotation.y = yawOf(e.h) + Math.PI; }
       else {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
         for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);

@@ -18,7 +18,7 @@ export function missionStart(s) {
   flash(s, 'MISSION 1: SILENT RELAY', 5);
   s.comms = {
     id: 'brief', from: 'Fleet Command',
-    text: 'Kessa Relay went silent 40 minutes ago. Its last message mentioned Corsair raiders. Find out what happened and bring back any survivors.',
+    text: 'Kessa Relay went silent 40 minutes ago. Its last message mentioned Ironwake raiders. Find out what happened and bring back any survivors.',
     options: [{ id: 'ack', label: 'Acknowledged. On our way' }],
   };
   addLog(s, 'Incoming hail from Fleet Command');
@@ -32,17 +32,17 @@ export function missionOnComms(s, c, choice) {
     if (choice === 'accept') {
       s.stats.surrendered = true; m.warned = true;
       if (e) { e.fleeing = true; e.passive = true; }
-      addLog(s, "Corsair: \"A Dreadnought tracked us here. When it shows up, run.\"");
-      outcome(s, c.from, 'Surrender ACCEPTED. They are leaving, and they warned us: a Dreadnought tracked them here. When it shows up, run.');
+      addLog(s, "Ironwake captain: \"Our Dreadnought is on its way. When it shows up, run.\"");
+      outcome(s, c.from, 'Surrender ACCEPTED. They are leaving, and they warned us: their Dreadnought is on its way. When it shows up, run.');
       flash(s, 'SURRENDER ACCEPTED');
     } else {
       s.stats.surrendered = false;
       if (e) e.passive = false;
-      addLog(s, 'Corsair: "Then we go down fighting!"');
-      outcome(s, c.from, c.timedOut ? 'No answer in time. The Corsair opened fire again.' : 'Surrender REFUSED. The Corsair is fighting on.');
+      addLog(s, 'Ironwake captain: "Then we go down fighting!"');
+      outcome(s, c.from, c.timedOut ? 'No answer in time. The destroyer opened fire again.' : 'Surrender REFUSED. The destroyer is fighting on.');
       flash(s, c.timedOut ? 'NO ANSWER: THEY OPEN FIRE' : 'SURRENDER REFUSED');
     }
-    setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Corsairs.');
+    setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Ironwake ships.');
   }
 }
 
@@ -98,10 +98,10 @@ export function missionStep(s, dt) {
       const clear = s.ship.y < -1330 || dist(s.ship, s.relay) < 320;
       if (clear || since > 300 || ambushers.some((e) => !e.dormant)) {
         for (const e of ambushers) { e.dormant = false; e.hidden = false; e.fireAt = s.t + rand(3, 6); }
-        setBeat(s, 'ambush', 'Survive the ambush. Take out or drive off the Corsairs.');
+        setBeat(s, 'ambush', 'Survive the ambush. Take out or drive off the Ironwake ships.');
         m.ambushAt = s.t;
         flash(s, 'AMBUSH!');
-        addLog(s, 'Corsairs coming out of the debris! It was a trap!');
+        addLog(s, 'Ironwake ships coming out of the debris! It was a trap!');
       }
       break;
     }
@@ -117,7 +117,7 @@ export function missionStep(s, dt) {
           if (stood.length) addLog(s, `${stood.length} torpedo${stood.length > 1 ? 'es' : ''} stood down: target is surrendering`);
           s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, text: "We yield! Let us go and I'll tell you what's coming for you.",
             options: [{ id: 'accept', label: 'Accept: let them go' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
-          setBeat(s, 'surrender', 'A Corsair is surrendering. Captain decides. Science answers the hail.');
+          setBeat(s, 'surrender', 'The Ironwake destroyer is surrendering. Captain decides. Science answers the hail.');
           flash(s, 'INCOMING HAIL');
           addLog(s, `${hurt.name} is hailing us. They want to surrender`);
           break;
@@ -130,14 +130,14 @@ export function missionStep(s, dt) {
       const pending = s.comms && s.comms.id === 'surrender' ? s.comms : null;
       if (pending && !byId(pending.enemy) || (pending && byId(pending.enemy).dead)) {
         s.comms = null; s.stats.surrendered = false;
-        addLog(s, 'The surrendering Corsair was destroyed before we answered');
-        outcome(s, pending.from, 'The surrendering Corsair was destroyed before we could answer.');
-        setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Corsairs.');
+        addLog(s, 'The surrendering destroyer was destroyed before we answered');
+        outcome(s, pending.from, 'The surrendering destroyer was destroyed before we could answer.');
+        setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Ironwake ships.');
         break;
       }
       if (s.comms && s.comms.id === 'surrender' && s.t > s.comms.expires) {
         const c = { ...s.comms, timedOut: true }; s.comms = null;
-        addLog(s, 'No answer. The Corsair opens fire again!');
+        addLog(s, 'No answer. The destroyer opens fire again!');
         missionOnComms(s, c, 'refuse');
       }
       if (!active.length) { s.comms = null; startRescue(s); }
@@ -185,7 +185,7 @@ function startEscape(s) {
   const a = Math.random() * Math.PI * 2;
   spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 850, y: s.ship.y + Math.sin(a) * 850 });
   if (!m.warned) { s.sci.scrambleUntil = s.t + 20; addLog(s, 'Jump signature detected. Something big is here!'); }
-  else addLog(s, 'The Corsair was right. A Dreadnought just jumped in!');
+  else addLog(s, 'The Ironwake captain was right. Their Dreadnought just jumped in!');
   setBeat(s, 'escape', "Get out! Plot a jump and go. Don't fight the Dreadnought.");
   flash(s, 'DREADNOUGHT INCOMING');
 }

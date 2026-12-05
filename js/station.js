@@ -151,7 +151,7 @@ export function startStation(app, code, role, onExit) {
           else if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
           else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost')) cover(null);
           else if (!m.run && !coverKind) waiting();
-          $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one Corsair at a time, forever. Practice the basics.';
+          $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one Ironwake ship at a time, forever. Practice the basics.';
           if (ui) ui.update(cur);
           if (m.ev && m.ev[role]) for (const t of m.ev[role]) toast(t);
         }

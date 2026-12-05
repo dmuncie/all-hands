@@ -74,8 +74,7 @@ Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhos
 
 The main screen's 3D models, lightly packed for the web:
 
-- Ships (Accord light cruiser, Ironwake destroyer, frigate and dreadnought), Kessa Relay (Accord Hub station) and asteroids: Hard Burn Games originals
-- Stealth Sentry: kitbashed from the [Spaceship Blocks Collection](https://fertile-soil-productions.itch.io/spaceship-blocks-collection) by Fertile Soil Productions
+- Ships (Accord light cruiser, Ironwake destroyer, frigate and dreadnought), Kessa Relay (Accord Hub station), the Ironwake sentry and asteroids: Hard Burn Games originals
 - 3D rendering: [three.js](https://threejs.org) (MIT license, in `vendor/three`). Draco mesh decoder by Google (Apache 2.0, in `vendor/draco`)
 
 Add `?2d=1` to the host URL to use the original 2D art.

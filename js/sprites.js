@@ -52,7 +52,7 @@ export function drawShieldHit(ctx, x, y, h, size, side, frac) {
 // ----------------------------------------------------------------- enemies
 const RAIDER = {
   body: P([[0.95, 0], [0.4, 0.1], [-0.45, 0.16], [-0.62, 0.05], [-0.62, -0.05], [-0.45, -0.16], [0.4, -0.1]]),
-  // lopsided blades: the Corsairs bolt on whatever they salvage
+  // lopsided blades: Ironwake bolts on whatever they salvage
   bladeL: P([[0.25, 0.1], [0.05, 0.72], [-0.15, 0.66], [-0.3, 0.15]]),
   bladeR: P([[0.15, -0.1], [-0.25, -0.55], [-0.05, -0.85], [-0.4, -0.62], [-0.38, -0.14]]),
   spike: P([[0.4, 0.1], [0.75, 0.32], [0.3, 0.16]]),

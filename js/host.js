@@ -252,7 +252,7 @@ export function startHost(app) {
       // Only show mission rows the crew actually reached, so a loss doesn't spoil what comes later.
       if (game.mode === 'mission1') {
         if (game.relay && game.relay.scanned) rows.push(['Survivors saved', `${st.survivors} of ${game.relay.lifeSigns}`]);
-        if (game.mission.offered) rows.push(['Corsair surrender', st.surrendered ? 'Accepted' : 'Refused']);
+        if (game.mission.offered) rows.push(['Ironwake surrender', st.surrendered ? 'Accepted' : 'Refused']);
       }
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
