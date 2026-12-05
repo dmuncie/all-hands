@@ -104,7 +104,7 @@ export function drawTactical(ctx, W, H, v, opt) {
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
-    const size = { destroyer: 30, frigate: 22, cruiser: 62, platform: 28 }[e.type] * (big ? 1.3 : 0.64) * (D3 ? 1.45 : 1); // 3D models are drawn bigger
+    const size = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30 }[e.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1); // the traced hulls are slim, so phones draw them a bit larger; rings and labels match the 3D models
     if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
@@ -112,7 +112,7 @@ export function drawTactical(ctx, W, H, v, opt) {
       if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }
-  const me = big ? 44 : 22;
+  const me = big ? 48 : 30;
   if (!D3) drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
   // effects on top: explosions and shield hits

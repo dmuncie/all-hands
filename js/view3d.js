@@ -19,7 +19,7 @@ const ENGINES = {
   frigate: [[-0.045, -0.06, -0.49, 0.55], [0, -0.06, -0.49, 0.55], [0.045, -0.06, -0.49, 0.55], [-0.15, -0.065, -0.49, 0.5], [0.15, -0.065, -0.49, 0.5]],
   cruiser: [-0.06, -0.039, -0.018, 0.018, 0.039, 0.06].map((x) => [x, -0.08, -0.49, 0.3]),
 };
-const PX = { player: 100, destroyer: 88, frigate: 66, cruiser: 280, platform: 110 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
+const PX = { player: 72, destroyer: 64, frigate: 50, cruiser: 190, platform: 80 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
 const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55 };
 

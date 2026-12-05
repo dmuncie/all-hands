@@ -183,7 +183,7 @@ function startEscape(s) {
   m.dockAllowed = false; m.jumpAllowed = true;
   s.sci.plot = newPlot();
   const a = Math.random() * Math.PI * 2;
-  spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 850, y: s.ship.y + Math.sin(a) * 850 });
+  spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 1150, y: s.ship.y + Math.sin(a) * 1150 });
   if (!m.warned) { s.sci.scrambleUntil = s.t + 20; addLog(s, 'Jump signature detected. Something big is here!'); }
   else addLog(s, 'The Ironwake captain was right. Their Dreadnought just jumped in!');
   setBeat(s, 'escape', "Get out! Plot a jump and go. Don't fight the Dreadnought.");
