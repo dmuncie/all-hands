@@ -14,12 +14,12 @@ const PROP_FILES = ['relay', 'sentry'];
 // Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
 // measured from rear renders: [x, y, z, size]. One glow per nozzle.
 const ENGINES = {
-  player: [[-0.038, -0.034, -0.49, 0.8], [0.038, -0.034, -0.49, 0.8]],
-  destroyer: [[-0.049, -0.088, -0.49, 0.6], [0, -0.088, -0.49, 0.6], [0.049, -0.088, -0.49, 0.6]],
-  frigate: [[-0.045, -0.06, -0.49, 0.55], [0, -0.06, -0.49, 0.55], [0.045, -0.06, -0.49, 0.55], [-0.15, -0.065, -0.49, 0.5], [0.15, -0.065, -0.49, 0.5]],
-  cruiser: [-0.06, -0.039, -0.018, 0.018, 0.039, 0.06].map((x) => [x, -0.08, -0.49, 0.3]),
+  player: [[-0.056, 0.034, -0.46, 0.75], [0.056, 0.034, -0.46, 0.75], [-0.146, -0.023, -0.46, 0.75], [0.146, -0.023, -0.46, 0.75], [-0.03, -0.071, -0.46, 0.4], [0.03, -0.071, -0.46, 0.4]],
+  destroyer: [-1, 1].flatMap((s) => [[s * 0.086, 0.016, -0.47, 0.8], [s * 0.146, -0.053, -0.47, 0.8], [s * 0.08, -0.111, -0.47, 0.8]]),
+  frigate: [-1, 1].flatMap((s) => [[s * 0.184, 0.049, -0.47, 0.7], [s * 0.09, 0.011, -0.47, 0.7], [s * 0.188, -0.038, -0.47, 0.7], [s * 0.128, -0.109, -0.47, 0.7]]),
+  cruiser: [[0, 0.075], [-0.101, 0.026], [0.101, 0.026], [0, -0.038], [-0.101, -0.09], [0.101, -0.09], [0, -0.135]].map(([x, y]) => [x, y, -0.49, 0.32]),
 };
-const PX = { player: 72, destroyer: 64, frigate: 50, cruiser: 190, platform: 80 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
+const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
 const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55 };
 

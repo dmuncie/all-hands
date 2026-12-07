@@ -15,8 +15,8 @@ let nextId = 1;
 
 // Enemy types. torp = [min, max] seconds between torpedoes; beam = seconds between beam shots.
 export const TYPES = {
-  // The ambush is one destroyer and two frigates: about the same total hull and shields as the old two raiders plus an interceptor.
-  destroyer: { name: 'Ironwake Destroyer', shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2 },
+  // The ambush is one cruiser (internal type 'destroyer') and two frigates: about the same total hull and shields as the old two raiders plus an interceptor.
+  destroyer: { name: 'Ironwake Cruiser', shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2 },
   frigate: { name: 'Ironwake Frigate', shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35 },
   cruiser: { name: 'Ironwake Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
   platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },

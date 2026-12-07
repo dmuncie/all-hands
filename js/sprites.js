@@ -16,10 +16,10 @@ const multi = (polys) => { const p = new Path2D(); for (const a of polys) { p.mo
 const SH = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, { hull: multi(v.hull), top: multi(v.top) }]));
 // Engine nozzles (x, y) in the same space, measured from the models' rear views.
 const NOZZLES = {
-  player: [[-0.98, 0.076], [-0.98, -0.076]],
-  destroyer: [[-0.98, 0], [-0.98, 0.098], [-0.98, -0.098]],
-  frigate: [[-0.98, 0], [-0.98, 0.09], [-0.98, -0.09], [-0.98, 0.3], [-0.98, -0.3]],
-  dreadnought: [0.12, 0.078, 0.036, -0.036, -0.078, -0.12].map((y) => [-0.98, y]),
+  player: [[-0.92, 0.112], [-0.92, -0.112], [-0.92, 0.292], [-0.92, -0.292]],
+  destroyer: [[-0.94, 0.17], [-0.94, -0.17], [-0.94, 0.29], [-0.94, -0.29], [-0.94, 0.16], [-0.94, -0.16]],
+  frigate: [0.368, 0.18, 0.376, 0.256].flatMap((y) => [[-0.94, y], [-0.94, -y]]),
+  dreadnought: [0, 0.2, -0.2, 0, 0.2, -0.2, 0].map((y) => [-0.98, y]),
 };
 function flames(ctx, list, len, w, color, glow, lite) {
   if (!lite) { ctx.shadowColor = glow; ctx.shadowBlur = 14; }

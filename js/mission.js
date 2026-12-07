@@ -39,7 +39,7 @@ export function missionOnComms(s, c, choice) {
       s.stats.surrendered = false;
       if (e) e.passive = false;
       addLog(s, 'Ironwake captain: "Then we go down fighting!"');
-      outcome(s, c.from, c.timedOut ? 'No answer in time. The destroyer opened fire again.' : 'Surrender REFUSED. The destroyer is fighting on.');
+      outcome(s, c.from, c.timedOut ? 'No answer in time. The cruiser opened fire again.' : 'Surrender REFUSED. The cruiser is fighting on.');
       flash(s, c.timedOut ? 'NO ANSWER: THEY OPEN FIRE' : 'SURRENDER REFUSED');
     }
     setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Ironwake ships.');
@@ -117,7 +117,7 @@ export function missionStep(s, dt) {
           if (stood.length) addLog(s, `${stood.length} torpedo${stood.length > 1 ? 'es' : ''} stood down: target is surrendering`);
           s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, text: "We yield! Let us go and I'll tell you what's coming for you.",
             options: [{ id: 'accept', label: 'Accept: let them go' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
-          setBeat(s, 'surrender', 'The Ironwake destroyer is surrendering. Captain decides. Science answers the hail.');
+          setBeat(s, 'surrender', 'The Ironwake cruiser is surrendering. Captain decides. Science answers the hail.');
           flash(s, 'INCOMING HAIL');
           addLog(s, `${hurt.name} is hailing us. They want to surrender`);
           break;
@@ -130,14 +130,14 @@ export function missionStep(s, dt) {
       const pending = s.comms && s.comms.id === 'surrender' ? s.comms : null;
       if (pending && !byId(pending.enemy) || (pending && byId(pending.enemy).dead)) {
         s.comms = null; s.stats.surrendered = false;
-        addLog(s, 'The surrendering destroyer was destroyed before we answered');
-        outcome(s, pending.from, 'The surrendering destroyer was destroyed before we could answer.');
+        addLog(s, 'The surrendering cruiser was destroyed before we answered');
+        outcome(s, pending.from, 'The surrendering cruiser was destroyed before we could answer.');
         setBeat(s, 'ambush', 'Finish the fight. Take out or drive off the remaining Ironwake ships.');
         break;
       }
       if (s.comms && s.comms.id === 'surrender' && s.t > s.comms.expires) {
         const c = { ...s.comms, timedOut: true }; s.comms = null;
-        addLog(s, 'No answer. The destroyer opens fire again!');
+        addLog(s, 'No answer. The cruiser opens fire again!');
         missionOnComms(s, c, 'refuse');
       }
       if (!active.length) { s.comms = null; startRescue(s); }

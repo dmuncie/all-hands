@@ -127,7 +127,7 @@ export function drawTactical(ctx, W, H, v, opt) {
 // surrendering ships, blue for the relay and friendlies. avoid: screen rects covered by panels, so the
 // arrow slides inward until it's clear of them.
 // Phones get shorter labels (class instead of full name); Helm only sees blips, so contacts stay anonymous there.
-const SHORT = { destroyer: 'Destroyer', frigate: 'Frigate', cruiser: 'Dreadnought', platform: 'Sentry' };
+const SHORT = { destroyer: 'Cruiser', frigate: 'Frigate', cruiser: 'Dreadnought', platform: 'Sentry' };
 function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now, o = {}) {
   const items = [];
   if (v.relay) items.push({ o: v.relay, name: o.phone ? 'Relay' : v.relay.name, color: '#5cc8ff' });
