@@ -155,7 +155,7 @@ export function startHost(app) {
   setInterval(() => {
     const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
     while (acc >= TICK) {
-      if (running) { prev = capture(); ap(game, autoRoles(), ROLES.filter((r) => holders[r])); step(game, TICK); }
+      if (running) { prev = capture(); const bots = autoRoles(); game.botSci = bots.includes('science'); ap(game, bots, ROLES.filter((r) => holders[r])); step(game, TICK); }
       acc -= TICK;
     }
   }, 1000 / 60);

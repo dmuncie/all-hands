@@ -14,12 +14,12 @@ const WRENCH = '<svg class="wr" viewBox="0 0 24 24" aria-hidden="true"><path fil
 
 const HOWTO = {
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
-    'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evade on "1". Too early and it wears off before the hit.',
+    'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evade on "1". Too early and it wears off before the hit. If Science is a bot, the countdown shows on your screen, and after each torpedo you see DODGED or HIT.',
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
   tactical: ['You fight. Lock a target, then fire beams. Beams only hit inside the red cone in front of the ship, so tell Helm where to point.',
     'Science can scan an enemy to reveal its shield frequency. Match it and your beams do double damage, and locks are 4 times faster.',
     'Load and fire torpedoes from 2 tubes. You run the shields: raise and drop them (down to dock), and call out their strength. The main screen doesn\'t show the numbers, so the Captain is counting on you.'],
-  engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Tap + and −, or tap a box.',
+  engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Everything starts at 2, with 4 spare: decide where they go. Tap + and −, or tap a box.',
     'Each row shows what its power does right now. Sensors set how early Science sees torpedoes coming: starve them and the warning drops to a second. Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
     "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept. Torpedoes show up sooner with more sensor power: if your warning is short, ask Engineering.',
@@ -199,11 +199,24 @@ export function startStation(app, code, role, onExit) {
   document.addEventListener('pointerdown', askWake);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) askWake(); });
 
+  // Full-screen alarm on every phone (the Dreadnought's arrival): flashes red, then clears.
+  let alarmTimer = null;
+  function alarm(text) {
+    const [head, sub] = text.split('|');
+    let el = document.querySelector('.alarm');
+    if (!el) { el = document.createElement('div'); el.className = 'alarm'; document.body.appendChild(el); }
+    el.innerHTML = `<b>${esc(head)}</b><span>${esc(sub || '')}</span>`; el.classList.remove('hidden');
+    clearTimeout(alarmTimer); alarmTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+    if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]);
+  }
   let toastTimer = null;
   function toast(text) {
+    // '@' = Helm's evade result banner, '%' = full-screen alarm on every phone.
+    if (text[0] === '@') { window.dispatchEvent(new CustomEvent('helmresult', { detail: text.slice(1) })); if (navigator.vibrate) navigator.vibrate(text.startsWith('@ok') ? 40 : [120, 60, 120]); return; }
+    if (text[0] === '%') { alarm(text.slice(1)); return; }
     let el = document.querySelector('.toast');
     if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
-    // A leading '!' marks a split-second cue (the bot's countdown): big, loud, short.
+    // A leading '!' marks a split-second cue: big, loud, short.
     const urgent = text[0] === '!'; if (urgent) text = text.slice(1);
     el.textContent = text; el.style.setProperty('--role', info.color); el.classList.remove('hidden'); el.classList.toggle('urgent', urgent);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), urgent ? 1100 : 2200);
@@ -245,7 +258,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const BUILD = {
   helm(body, send) {
     body.innerHTML = `
-      <div class="panel grow col"><canvas class="radar fill" id="radar"></canvas>
+      <div class="panel grow col" style="position:relative"><canvas class="radar fill" id="radar"></canvas>
+        <div class="hwarn hidden" id="hwarn"></div>
         <div class="kv"><span>Heading <b id="hd">0</b>°</span><span>Speed <b id="spd">0</b></span><span>Coords <b id="coords">none</b></span></div>
         <div class="dockline" id="dockline"></div></div>
       <div class="grid2"><button class="btn role big" id="left">◀ Port</button><button class="btn role big" id="right">Starboard ▶</button></div>
@@ -267,8 +281,25 @@ const BUILD = {
     $('evade').addEventListener('click', () => send('evade'));
     $('jump').addEventListener('click', () => send('jump'));
     const cv = $('radar');
+    // With a bot on Science, nobody calls torpedoes out loud, so Helm gets the countdown on screen.
+    // After each torpedo, a result banner (DODGED / HIT / TOO LATE) shows whether the evade worked.
+    let resultUntil = 0;
+    window.addEventListener('helmresult', (ev) => {
+      const [kind, head, sub] = ev.detail.split('|'), w = $('hwarn');
+      w.className = 'hwarn result ' + kind; w.innerHTML = `<b>${esc(head)}</b><span>${esc(sub || '')}</span>`;
+      resultUntil = performance.now() + 2200;
+    });
     return {
       update(s) {
+        const w = $('hwarn');
+        if (performance.now() > resultUntil) {
+          const incoming = s.k.botSci ? s.torps.filter((p) => p.o === 'e').map((p) => torpEta(s.ship, p, s.k.torpSpeed, s.k.hitR)).filter((t) => t != null).sort((a, b) => a - b) : [];
+          if (incoming.length) {
+            const now = incoming[0] <= s.k.evade;
+            w.className = 'hwarn ' + (now ? 'now' : 'hot');
+            setHTML(w, now ? '<b>1 · EVADE NOW!</b><span>Science (bot)</span>' : `<b>TORPEDO ${Math.ceil(incoming[0] - s.k.evade) + 1}</b><span>Science (bot): press Evade on "1"</span>`);
+          } else if (!w.classList.contains('hidden')) w.className = 'hwarn hidden';
+        }
         $('hd').textContent = deg(s.ship.h); $('spd').textContent = s.ship.v;
         $('coords').textContent = s.sci.plot.ready ? 'ready' : 'none';
         const d = s.dock;

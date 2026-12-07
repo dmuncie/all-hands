@@ -4,24 +4,6 @@
 // they call out what they do so a solo human still feels like part of a crew.
 import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, torpDetect, dist, bearing, angDiff, tell, addLog } from './sim.js';
 
-// Bot Science counts torpedoes in for a human Helm: "3", "2", "1, EVADE NOW", timed to the evasive window.
-function countdown(s, mem) {
-  for (const p of s.torps) {
-    if (p.owner !== 'enemy' || dist(p, s.ship) > torpDetect(s)) continue; // not on Science's screen yet
-    const eta = torpEta(s.ship, p); if (eta == null) continue;
-    const left = eta - EVADE_TIME;
-    // "1" lands as the window opens, so Helm can press on it.
-    for (const n of [3, 2, 1]) {
-      const key = `cd-${p.id}-${n}`;
-      if (left <= n - 1 && left > n - 1.9 && !mem.told.has(key)) {
-        mem.told.add(key);
-        if (!mem.told.has('cd-intro-' + p.id)) { mem.told.add('cd-intro-' + p.id); if (n === 3) { tell(s, 'helm', '!Science (autopilot): torpedo! 3…'); continue; } }
-        tell(s, 'helm', n > 1 ? `!${n}…` : '!1, EVADE NOW!');
-      }
-    }
-  }
-}
-
 const ROLE_NAME = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science' };
 // Seconds between decisions per station: slow enough to feel human.
 const PACE = { helm: 0.25, tactical: 0.45, engineering: 0.6, science: 0.5 };
@@ -64,7 +46,7 @@ export function createAutopilot() {
       levels(s, 'sh', Math.min(f, a), 'tactical', (L) => `Tactical (autopilot): ${low} shields at ${L}%`);
     }
     if (autoRoles.includes('engineering')) levels(s, 'hull', s.hull, 'engineering', (L) => `Engineering (autopilot): hull at ${L}%`);
-    if (autoRoles.includes('science') && humans.includes('helm')) countdown(s, mem);
+    // (Bot Science's torpedo countdown is drawn on Helm's screen itself; see station.js.)
     for (const role of autoRoles) {
       if ((mem.next[role] || 0) > s.t) continue;
       mem.next[role] = s.t + PACE[role] * (0.8 + Math.random() * 0.4);

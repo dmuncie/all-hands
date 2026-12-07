@@ -1,6 +1,6 @@
 // Mission 1: "Silent Relay". Beats follow the Station Design Spec v0.1.
 // brief -> arrive -> ambush -> surrender (optional) -> rescue -> escape -> won
-import { spawnEnemy, addLog, startFire, newPlot, dist, rand } from './sim.js';
+import { spawnEnemy, addLog, startFire, newPlot, dist, rand, tell } from './sim.js';
 
 const RELAY = { x: 0, y: -1500 };
 
@@ -184,6 +184,7 @@ function startEscape(s) {
   s.sci.plot = newPlot();
   const a = Math.random() * Math.PI * 2;
   spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 1150, y: s.ship.y + Math.sin(a) * 1150 });
+  for (const r of ['helm', 'tactical', 'engineering', 'science']) tell(s, r, '%DREADNOUGHT INCOMING|Look at the main screen');
   if (!m.warned) { s.sci.scrambleUntil = s.t + 20; addLog(s, 'Jump signature detected. Something big is here!'); }
   else addLog(s, 'The Ironwake captain was right. Their Dreadnought just jumped in!');
   setBeat(s, 'escape', "Get out! Plot a jump and go. Don't fight the Dreadnought.");

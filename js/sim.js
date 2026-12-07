@@ -28,7 +28,7 @@ export function newGame(mode = 'free') {
   const s = {
     t: 0, mode, over: null, gid: Math.random().toString(36).slice(2, 10),
     ship: { x: 0, y: 0, h: -Math.PI / 2, v: 0, turn: 0, throttle: 0.3, evadeUntil: 0, evadeReadyAt: 0, spoolUntil: 0, bumpAt: 0 },
-    power: { engines: 3, weapons: 3, shields: 3, sensors: 3 },
+    power: { engines: 2, weapons: 2, shields: 2, sensors: 2 }, // 4 spare at launch: Engineering's first call
     sys,
     teams: [null, null],
     coolant: { charges: 3, nextAt: 0 },
@@ -139,7 +139,9 @@ export function applyInput(s, role, a, v) {
     case 'evade':
       if (s.dock.docked) { tell(s, role, "Can't evade while docked"); break; }
       if (s.t < ship.evadeReadyAt) { tell(s, role, 'Evade not ready'); break; }
-      ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + EVADE_COOLDOWN; addLog(s, 'Helm: evasive maneuvers!'); did(s, role, 'Evasive maneuvers!'); break;
+      ship.evadeUntil = s.t + EVADE_TIME; ship.evadeReadyAt = s.t + EVADE_COOLDOWN; addLog(s, 'Helm: evasive maneuvers!'); did(s, role, 'Evasive maneuvers!');
+      if (ship.lastHitAt && s.t - ship.lastHitAt < 1.2) tell(s, role, '@bad|TOO LATE|The torpedo hit first. Press on "1"');
+      break;
     case 'jump':
       if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
       if (s.dock.docked) { tell(s, role, 'Undock first'); break; }
@@ -463,11 +465,13 @@ export function step(s, dt) {
       p.x += Math.cos(p.h) * ENEMY_TORP_SPEED * dt; p.y += Math.sin(p.h) * ENEMY_TORP_SPEED * dt;
       if (dist(p, ship) < TORP_HIT_R) {
         p.life = 0;
-        if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); tell(s, 'helm', 'Dodged!'); }
+        if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); tell(s, 'helm', '@ok|DODGED|Torpedo missed us'); }
         else {
           damageShip(s, p.dmg || 18, p.from); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 });
           // Teach the timing: an evade that ran out just before the hit was too early.
-          if (ship.evadeUntil && s.t - ship.evadeUntil < 1.5) tell(s, 'helm', 'Evade was too early. Hit it on "1"');
+          ship.lastHitAt = s.t;
+          if (ship.evadeUntil && s.t - ship.evadeUntil < 1.5) tell(s, 'helm', '@bad|HIT|Evade was too early. Press it on "1"');
+          else tell(s, 'helm', '@bad|HIT|No evade. Press Evade on "1"');
         }
       }
     }
@@ -486,7 +490,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s) },
+    t: r1(s.t), mode: s.mode, over: s.over, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s), botSci: !!s.botSci },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,
