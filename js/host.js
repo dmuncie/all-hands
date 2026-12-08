@@ -34,11 +34,12 @@ export function startHost(app) {
             <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
+          <div class="sc-wrap lobby-sc"><canvas id="lobby-sc"></canvas><div class="sc-labels" id="lobby-labels"></div></div>
         </div></div>
         <div class="objective hidden" id="objective"><span class="small" id="obj-title"></span><div id="obj-text"></div></div>
         <div class="flash hidden" id="flash"></div>
         <div class="tv-comms hidden" id="tv-comms"><div class="small" id="tvc-from"></div><div id="tvc-text"></div><div class="small" style="margin-top:6px">Science/Ops: answer the hail</div></div>
-        <div class="over hidden" id="over"><div class="over-card"><h2 id="over-title">SHIP DESTROYED</h2><table class="over-stats" id="over-stats"></table><button class="primary" id="restart">Back to lobby</button></div></div>
+        <div class="over hidden" id="over"><div class="over-card"><h2 id="over-title">SHIP DESTROYED</h2><div class="sc-wrap over-sc"><canvas id="over-sc"></canvas><div class="sc-labels" id="over-labels"></div></div><table class="over-stats" id="over-stats"></table><button class="primary" id="restart">Back to lobby</button></div></div>
         <div class="debug hidden" id="debug"></div>
         <div class="corner hidden" id="corner"><div class="qr-sm" id="qr-sm"></div><div><div class="small">Join or rejoin</div><b id="c-code"></b><div id="c-open" class="small"></div></div></div>
       </div>
@@ -127,6 +128,7 @@ export function startHost(app) {
   function launch(mode) {
     game = newGame(mode); ap = createAutopilot(); running = true; startedAt = performance.now();
     $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
+    hideLobbyShip(); hideLineup();
     broadcastAll({ t: 'start' });
   }
   $('launch').addEventListener('click', () => launch('mission1'));
@@ -134,6 +136,7 @@ export function startHost(app) {
   $('restart').addEventListener('click', () => {
     running = false; game = newGame('free');
     $('over').classList.add('hidden'); $('corner').classList.add('hidden'); $('lobby').classList.remove('hidden');
+    hideLineup(); showLobbyShip();
     broadcastAll({ t: 'lobby' });
   });
   window.addEventListener('keydown', (e) => {
@@ -194,6 +197,31 @@ export function startHost(app) {
   if (!new URLSearchParams(location.search).has('2d')) {
     import('./view3d.js').then((m) => m.createView3D($('gl'))).then((v) => { view3d = v; }).catch((e) => console.warn('3D view unavailable, using 2D', e));
   }
+  // Ship turntables: the hero in the lobby, and the after-action lineup when a game ends.
+  // Only on the host, and only once the 3D models can load (2D fallback skips them).
+  const want3d = !new URLSearchParams(location.search).has('2d');
+  let lobbySc = null, overSc = null;
+  function showLobbyShip() {
+    if (!want3d || lobbySc) return;
+    lobbySc = import('./showcase.js').then((m) => m.createShowcase($('lobby-sc'), [{ type: 'player', label: 'Your ship', sub: 'Accord cruiser' }], { labels: $('lobby-labels'), spin: 0.3 })).catch(() => null);
+  }
+  function hideLobbyShip() { if (lobbySc) { lobbySc.then((s) => s && s.stop()); lobbySc = null; } }
+  function showLineup(won) {
+    if (!want3d) return;
+    hideLineup();
+    const seen = game.enemies.filter((e) => e.dead || !e.hidden);
+    const order = { destroyer: 0, frigate: 1, cruiser: 2, platform: 3 };
+    seen.sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9));
+    const fate = (e) => e.dead ? ['Destroyed', won ? 'good' : 'mute']
+      : (e.passive && game.stats.surrendered) ? ['Surrendered', 'good']
+      : won ? ['Left behind', 'mute'] : ['Undefeated', 'bad'];
+    const items = [{ type: 'player', label: 'Your ship', sub: won ? `Hull ${Math.round(game.hull)}%` : 'Destroyed', tone: won ? 'good' : 'bad', dark: !won },
+      ...seen.slice(0, 6).map((e) => { const [sub, tone] = fate(e); return { type: e.type, label: (e.name || '').replace(/^Ironwake /, ''), sub, tone, dark: e.dead }; })];
+    overSc = import('./showcase.js').then((m) => m.createShowcase($('over-sc'), items, { labels: $('over-labels'), spin: 0.4 })).catch(() => null);
+  }
+  function hideLineup() { if (overSc) { overSc.then((s) => s && s.stop()); overSc = null; } }
+  showLobbyShip();
+
   function frame() {
     const { ctx, W, H } = fitCanvas(canvas);
     const v = snapshot(game);
@@ -264,6 +292,7 @@ export function startHost(app) {
       }
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
+      showLineup(won);
     }
     requestAnimationFrame(frame);
   }
