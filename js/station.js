@@ -50,7 +50,7 @@ export function startStation(app, code, role, onExit) {
   let link = null, welcomed = false, ui = null, prev = null, cur = null, recvAt = 0, retry = 0, pingTimer = null, exited = false;
 
   app.innerHTML = `<div class="station" style="--role:${info.color}" id="st">
-    <div class="st-head"><h2>${info.name}</h2><span class="small">Room ${code}</span>
+    <div class="st-head"><h2>${info.name}</h2><button class="who" id="who" hidden></button><span class="small">Room ${code}</span>
       <div class="net"><span class="dot" id="dot"></span><span id="ping">…</span></div><button class="help" id="help" aria-label="How to play this station">?</button></div>
     <div class="obj" id="obj">Waiting for orders</div>
     <div id="body"><div class="panel">Connecting to room ${code}…</div></div>
@@ -69,7 +69,40 @@ export function startStation(app, code, role, onExit) {
     const ok = c.querySelector('[data-ok]'); if (ok) ok.onclick = () => cover(null);
   }
   const howto = (footer) => `<h2 style="color:${info.color}">${info.name}</h2><ul class="howto">${HOWTO[role].map((h) => `<li>${h}</li>`).join('')}</ul><p class="small">${footer}</p>`;
-  const waiting = () => { if (coverKind !== 'feedback') cover(howto('Waiting for the host to launch…'), '', 'wait'); };
+  const waiting = () => { if (coverKind !== 'feedback' && coverKind !== 'char') cover(howto('Waiting for the host to launch…'), '', 'wait'); };
+
+  // ---- Who are you? Each phone picks a crew member from the campaign roster (or adds one).
+  // The choice is remembered per campaign, so the same person can come back at any station.
+  let camp = null, me = null, afterPick = null;
+  const charKey = () => camp && `ah-char-${camp.code}`;
+  const savedChar = () => { try { return localStorage.getItem(charKey()); } catch (e) { return null; } };
+  function setWho() { const w = $('who'); w.hidden = !camp; w.textContent = me ? me.name : 'Set name'; }
+  function pickCharacter(err) {
+    if (!camp) return;
+    const free = camp.crew.filter((c) => !c.busy || (me && c.id === me.id));
+    const list = free.length ? `<div class="charlist">${free.map((c) => `<button class="secondary" data-char="${esc(c.id)}"><b>${esc(c.name)}</b>${c.role ? `<span>last: ${esc(ROLE_INFO[c.role] ? ROLE_INFO[c.role].name : c.role)}</span>` : ''}</button>`).join('')}</div><p class="small" style="margin:10px 0 6px">Or a new crew member</p>` : '';
+    cover(`<h2 style="color:${info.color}">Who's at ${info.name}?</h2><p class="small" style="margin-top:-4px">Aboard the ${esc(camp.ship)}</p>${list}
+      <div class="row" style="gap:8px"><input id="char-name" maxlength="20" placeholder="Your character's name" autocomplete="off" spellcheck="false"><button class="primary" id="char-new" style="width:auto;margin:0;padding:12px 18px">Join</button></div>
+      ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="link" id="char-skip" style="margin-top:10px">Skip for now</button>`, '', 'char');
+    const c = $('cover');
+    for (const b of c.querySelectorAll('[data-char]')) b.onclick = () => link && link.send({ t: 'char', id: b.dataset.char });
+    const go = () => { const n = $('char-name').value.trim(); if (n) link && link.send({ t: 'char', name: n }); else $('char-name').focus(); };
+    $('char-skip').onclick = () => { if (lastRun) cover(null); else { coverKind = null; waiting(); } }; // play unnamed; tap the header button later to pick
+    $('char-new').onclick = go; $('char-name').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  }
+  $('who').onclick = () => pickCharacter();
+  function onCamp(c, fresh) {
+    camp = c;
+    const mine = me ? c.crew.find((x) => x.id === me.id) : null;
+    if (mine) me = { id: mine.id, name: mine.name };
+    setWho();
+    if (fresh) {
+      const id = savedChar(), known = id && c.crew.find((x) => x.id === id && !x.busy);
+      if (known) link.send({ t: 'char', id });           // same person, same campaign: straight back in
+      else if (!me) pickCharacter();
+      else link.send({ t: 'char', id: me.id });
+    } else if (coverKind === 'char') pickCharacter();
+  }
 
   // ---- after-mission feedback: shown once per game on each phone, never closed by the game itself
   const fbDone = new Set();
@@ -136,12 +169,21 @@ export function startStation(app, code, role, onExit) {
           welcomed = true; $('dot').classList.remove('bad');
           if (m.running) cover(null); else waiting();
           if (!ui) { ui = BUILD[role]($('body'), send); }
+          if (m.camp) onCamp(m.camp, true);
           return;
         }
+        if (m.t === 'camp') { onCamp(m.camp, false); return; }
+        if (m.t === 'charok') {
+          me = { id: m.id, name: m.name }; setWho();
+          try { localStorage.setItem(charKey(), m.id); } catch (e) {}
+          if (coverKind === 'char') { if (lastRun) cover(null); else { coverKind = null; waiting(); } }
+          return;
+        }
+        if (m.t === 'charno') { pickCharacter(m.reason); return; }
         if (m.t === '_hostlost') { cover('<p>The main screen lost its connection. Waiting for it to come back…</p>', '<button class="secondary" data-back>Leave</button>', 'lost'); return; }
         if (m.t === '_hostback') { link.send({ t: 'hello', role, clientId: myId }); return; }
         if (m.t === '_hostgone') { cover('<p>The main screen left the game.</p>', '<button class="primary" data-back>Back</button>'); exited = true; return; }
-        if (m.t === 'start') { if (coverKind !== 'help' && coverKind !== 'feedback') cover(null); return; }
+        if (m.t === 'start') { if (coverKind !== 'help' && coverKind !== 'feedback' && coverKind !== 'char') cover(null); return; }
         if (m.t === 'lobby') { waiting(); return; }
         if (m.t === 'pong') { const ms = Math.round(performance.now() - m.ts); $('ping').textContent = ms + ' ms'; link.send({ t: 'rtt', ms, fps }); return; }
         if (m.t === 's') {

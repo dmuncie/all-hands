@@ -136,6 +136,30 @@ export class Feedback extends DurableObject {
   }
 }
 
+// Campaigns: one small JSON save per campaign code (ship name, crew roster, missions flown, story flags).
+// No accounts: whoever has the code can load and continue it, the way a group shares a save.
+const CAMP_CODE = /^[A-Z]{3,8}-[A-Z0-9]{3}$/;
+export class Campaign extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); this.recent = []; }
+  async fetch(req) {
+    if (req.method === 'GET') {
+      const c = await this.ctx.storage.get('c');
+      return c ? json({ ok: true, campaign: c }) : json({ ok: false, error: 'No campaign with that code' }, 404);
+    }
+    if (req.method === 'PUT') {
+      const now = Date.now(); this.recent = this.recent.filter((t) => now - t < 60e3);
+      if (this.recent.length >= 30) return json({ ok: false, error: 'Saving too often' }, 429);
+      this.recent.push(now);
+      let c; try { c = await req.json(); } catch (e) { return json({ ok: false, error: 'Bad request' }, 400); }
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return json({ ok: false, error: 'Bad campaign' }, 400);
+      c.savedAt = new Date().toISOString();
+      await this.ctx.storage.put('c', c);
+      return json({ ok: true });
+    }
+    return json({ ok: false, error: 'Method not allowed' }, 405);
+  }
+}
+
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 // Constant-time-ish compare so the key can't be guessed letter by letter.
@@ -153,6 +177,13 @@ export default {
     const m = url.pathname.match(/^\/room\/([A-Z]{4})\/ws$/);
     if (m) return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
     if (url.pathname === '/api/ping') return new Response('ok');
+    const cm = url.pathname.match(/^\/api\/campaign\/([A-Za-z0-9-]{7,12})$/);
+    if (cm) {
+      const id = cm[1].toUpperCase();
+      if (!CAMP_CODE.test(id)) return json({ ok: false, error: 'Bad campaign code' }, 400);
+      if (req.method === 'PUT' && Number(req.headers.get('content-length') || 0) > 32000) return json({ ok: false, error: 'Too large' }, 413);
+      return env.CAMPAIGNS.get(env.CAMPAIGNS.idFromName(id)).fetch(req);
+    }
     if (url.pathname === '/api/feedback') {
       const box = env.FEEDBACK.get(env.FEEDBACK.idFromName('all'));
       if (req.method === 'POST') {

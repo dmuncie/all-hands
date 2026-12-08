@@ -3,6 +3,7 @@ import { hostRoom, transportName } from './net.js';
 import { newGame, step, applyInput, snapshot, SYSTEMS, BEAM_RANGE } from './sim.js';
 import { fitCanvas, drawTactical, drawForward, drawStars } from './draw.js';
 import { createAutopilot } from './autopilot.js';
+import * as Camp from './campaign.js';
 
 const ROLES = ['helm', 'tactical', 'engineering', 'science'];
 const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops' };
@@ -12,6 +13,7 @@ export function startHost(app) {
   app.innerHTML = `
     <div class="host" id="host">
       <div class="hud">
+        <div class="stat ship-name" id="h-ship"></div>
         <div class="stat"><b>Hull</b><span id="h-hull" class="band">OK</span></div>
         <div class="stat"><b>Shields</b><span id="h-sh">UP</span></div>
         <div class="stat inc" id="h-inc"></div>
@@ -20,6 +22,7 @@ export function startHost(app) {
       </div>
       <div class="view" id="view">
         <div class="stage" id="stage"><canvas id="bg"></canvas><canvas id="gl"></canvas><canvas id="screen"></canvas></div>
+        <div class="vframe" id="vframe"><i></i><i></i><i></i><i></i></div>
         <div class="log" id="log"></div>
         <div class="crewpanel hidden" id="crew"></div>
         <div class="lobby" id="lobby"><div class="lobby-inner">
@@ -28,8 +31,14 @@ export function startHost(app) {
             <div class="small">Join on your phone, room code</div>
             <div class="big-code" id="big-code">····</div>
             <div class="join-url" id="join-url">Connecting…</div>
+            <div class="camp" id="camp">
+              <label class="small" for="ship-in">Ship</label><input id="ship-in" maxlength="24" spellcheck="false" autocomplete="off">
+              <span class="small">Campaign <b id="camp-code"></b> · <span id="camp-info"></span></span>
+              <button class="link" id="camp-load-btn">Continue another</button><button class="link" id="camp-new">New campaign</button>
+              <span class="camp-load hidden" id="camp-load"><input id="camp-code-in" placeholder="VEGA-7K2" maxlength="12" autocomplete="off"><button class="link" id="camp-go">Load</button><span class="small" id="camp-err"></span></span>
+            </div>
             <div class="slots" id="slots"></div>
-            <button class="secondary" id="auto" style="width:auto;margin:0 0 4px;padding:10px 16px">Autopilot for empty stations: ON</button>
+            <div class="row" style="gap:8px;margin:0 0 4px"><button class="secondary" id="auto" style="width:auto;margin:0;padding:10px 16px">Autopilot for empty stations: ON</button><button class="secondary" id="frame-btn" style="width:auto;margin:0;padding:10px 16px">Viewscreen frame: ON</button></div>
             <p class="small" style="margin:0 0 8px">Bots crew any station nobody picked. Players can join mid-game and take over.</p>
             <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
@@ -74,6 +83,7 @@ export function startHost(app) {
       if (m.t === 'ping') return conn.send({ t: 'pong', ts: m.ts });
       if (m.t === 'rtt') { cl.rtt = m.ms; cl.fps = m.fps; return; }
       if (m.t === 'in' && cl.role && running) applyInput(game, cl.role, m.a, m.v);
+      if (m.t === 'char' && cl.role) return pickChar(cl, m);
     },
     onClose(conn) { dropClient(conn.id); },
     onError(err) { $('join-url').textContent = 'Network error: ' + (err.message || err.type) + '. Reload to try again.'; },
@@ -93,6 +103,7 @@ export function startHost(app) {
       if (cl.role === 'science') applyInput(game, 'science', 'scan', null);
     }
     renderSlots();
+    if (cl.char) for (const c of clients.values()) if (c.role) c.conn.send({ t: 'camp', camp: campInfo() });
   }
   setInterval(() => {
     const now = performance.now();
@@ -109,20 +120,82 @@ export function startHost(app) {
     if (holder === m.clientId) reconnects[m.role] = (reconnects[m.role] || 0) + 1;
     if (running && autopilotOn && !holders[m.role] && m.role === 'helm') applyInput(game, 'helm', 'turn', 0); // taking the wheel from the bot
     cl.role = m.role; cl.clientId = m.clientId; holders[m.role] = m.clientId;
-    cl.conn.send({ t: 'welcome', role: m.role, code, running });
+    cl.conn.send({ t: 'welcome', role: m.role, code, running, camp: campInfo() });
     renderSlots();
   }
 
+  // ---- Campaign: ship name, crew roster, missions flown. Saved here and on the server under its code.
+  let camp = Camp.loadLocal() || Camp.newCampaign();
+  Camp.save(camp);
+  const charOf = (role) => { const id = holders[role] && [...clients.values()].find((c) => c.clientId === holders[role] && c.role === role)?.char; return id && camp.crew[id] ? id : null; };
+  const nameOf = (role) => { const id = charOf(role); return id ? camp.crew[id].name : null; };
+  const activeChars = () => new Set([...clients.values()].map((c) => c.char).filter(Boolean));
+  const campInfo = () => ({ code: camp.code, ship: camp.ship, crew: Camp.roster(camp, activeChars()) });
+  function campChanged() {
+    Camp.save(camp); renderCamp(); renderSlots();
+    for (const c of clients.values()) if (c.role) c.conn.send({ t: 'camp', camp: campInfo() });
+  }
+  function renderCamp() {
+    if (document.activeElement !== $('ship-in')) $('ship-in').value = camp.ship;
+    $('camp-code').textContent = camp.code;
+    const n = camp.missions.length, crew = Object.keys(camp.crew).length;
+    $('camp-info').textContent = `${n ? n + (n === 1 ? ' mission' : ' missions') + ' flown' : 'new'}${crew ? ` · ${crew} crew` : ''}`;
+    $('h-ship').textContent = camp.ship;
+  }
+  // A phone picks a character (existing id) or names a new one.
+  function pickChar(cl, m) {
+    let id = m.id && camp.crew[m.id] ? m.id : null;
+    const taken = id && [...clients.values()].some((c) => c !== cl && c.char === id);
+    if (taken) return cl.conn.send({ t: 'charno', reason: `${camp.crew[id].name} is already at another station` });
+    if (!id) {
+      const name = Camp.cleanName(m.name); if (!name) return cl.conn.send({ t: 'charno', reason: 'Type a name' });
+      id = 'p' + Math.random().toString(36).slice(2, 8); camp.crew[id] = { name, since: Date.now() };
+    }
+    cl.char = id; camp.crew[id].role = cl.role; camp.crew[id].last = Date.now();
+    cl.conn.send({ t: 'charok', id, name: camp.crew[id].name });
+    campChanged();
+  }
+  $('ship-in').addEventListener('input', () => { const n = Camp.cleanName($('ship-in').value, 24); if (n) { camp.ship = n; Camp.save(camp); $('h-ship').textContent = n; } });
+  $('ship-in').addEventListener('change', () => { if (!Camp.cleanName($('ship-in').value, 24)) $('ship-in').value = camp.ship; campChanged(); });
+  $('camp-load-btn').addEventListener('click', () => { $('camp-load').classList.toggle('hidden'); $('camp-code-in').focus(); });
+  $('camp-new').addEventListener('click', () => {
+    if ((camp.missions.length || Object.keys(camp.crew).length) && !confirmNew()) return;
+    camp = Camp.newCampaign(); for (const c of clients.values()) c.char = null; campChanged();
+  });
+  // Two taps to start over, so one stray click can't drop the current campaign (it stays saved under its code either way).
+  let newArmed = 0;
+  function confirmNew() {
+    if (performance.now() - newArmed < 4000) return true;
+    newArmed = performance.now(); $('camp-new').textContent = 'Tap again to start a new campaign';
+    setTimeout(() => { $('camp-new').textContent = 'New campaign'; }, 4000);
+    return false;
+  }
+  async function loadCode() {
+    $('camp-err').textContent = 'Loading…';
+    const r = await Camp.fetchCampaign($('camp-code-in').value);
+    if (!r.ok) { $('camp-err').textContent = r.error; return; }
+    camp = { ...Camp.newCampaign(), ...r.campaign }; for (const c of clients.values()) c.char = null;
+    $('camp-err').textContent = ''; $('camp-load').classList.add('hidden'); campChanged();
+  }
+  $('camp-go').addEventListener('click', loadCode);
+  $('camp-code-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadCode(); });
+  // Viewscreen frame: the bulkhead around the main screen. On by default; remembered per screen.
+  let frameOn = true; try { frameOn = localStorage.getItem('ah-frame') !== 'off'; } catch (e) {}
+  function renderFrame() { $('host').classList.toggle('framed', frameOn); $('frame-btn').textContent = `Viewscreen frame: ${frameOn ? 'ON' : 'OFF'}`; }
+  $('frame-btn').addEventListener('click', () => { frameOn = !frameOn; try { localStorage.setItem('ah-frame', frameOn ? 'on' : 'off'); } catch (e) {} renderFrame(); });
+  renderFrame();
+
   function renderSlots() {
     const aboard = ROLES.filter((r) => holders[r]);
-    $('slots').innerHTML = ROLES.map((r) => `<div class="slot ${holders[r] ? 'on' : ''} ${!holders[r] && autopilotOn ? 'auto' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? 'Ready' : autopilotOn ? 'Autopilot' : 'Open'}</div>`).join('');
+    $('slots').innerHTML = ROLES.map((r) => { const who = nameOf(r);
+      return `<div class="slot ${holders[r] ? 'on' : ''} ${!holders[r] && autopilotOn ? 'auto' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? (who ? escapeHtml(who) : 'Joining…') : autopilotOn ? 'Autopilot' : 'Open'}</div>`; }).join('');
     $('h-players').textContent = aboard.length;
     const open = ROLES.filter((r) => !holders[r]).map((r) => ROLE_NAMES[r]);
     $('c-open').textContent = !open.length ? 'All stations crewed' : autopilotOn ? `Autopilot: ${open.join(', ')}. Scan to take over` : `Open: ${open.join(', ')}`;
     $('corner').classList.toggle('alert', open.length > 0 && !autopilotOn);
     $('auto').textContent = `Autopilot for empty stations: ${autopilotOn ? 'ON' : 'OFF'}`;
   }
-  renderSlots();
+  renderSlots(); renderCamp();
 
   $('auto').addEventListener('click', () => { autopilotOn = !autopilotOn; renderSlots(); });
   function launch(mode) {
@@ -203,7 +276,7 @@ export function startHost(app) {
   let lobbySc = null, overSc = null;
   function showLobbyShip() {
     if (!want3d || lobbySc) return;
-    lobbySc = import('./showcase.js').then((m) => m.createShowcase($('lobby-sc'), [{ type: 'player', label: 'Your ship', sub: 'Accord cruiser' }], { labels: $('lobby-labels'), spin: 0.3 })).catch(() => null);
+    lobbySc = import('./showcase.js').then((m) => m.createShowcase($('lobby-sc'), [{ type: 'player', label: camp.ship, sub: 'Accord cruiser' }], { labels: $('lobby-labels'), spin: 0.3 })).catch(() => null);
   }
   function hideLobbyShip() { if (lobbySc) { lobbySc.then((s) => s && s.stop()); lobbySc = null; } }
   function showLineup(won) {
@@ -215,7 +288,7 @@ export function startHost(app) {
     const fate = (e) => e.dead ? ['Destroyed', won ? 'good' : 'mute']
       : (e.passive && game.stats.surrendered) ? ['Surrendered', 'good']
       : won ? ['Left behind', 'mute'] : ['Undefeated', 'bad'];
-    const items = [{ type: 'player', label: 'Your ship', sub: won ? `Hull ${Math.round(game.hull)}%` : 'Destroyed', tone: won ? 'good' : 'bad', dark: !won },
+    const items = [{ type: 'player', label: camp.ship, sub: won ? `Hull ${Math.round(game.hull)}%` : 'Destroyed', tone: won ? 'good' : 'bad', dark: !won },
       ...seen.slice(0, 6).map((e) => { const [sub, tone] = fate(e); return { type: e.type, label: (e.name || '').replace(/^Ironwake /, ''), sub, tone, dark: e.dead }; })];
     overSc = import('./showcase.js').then((m) => m.createShowcase($('over-sc'), items, { labels: $('over-labels'), spin: 0.4 })).catch(() => null);
   }
@@ -260,7 +333,8 @@ export function startHost(app) {
     if (running) {
       const bots = autoRoles();
       const html = ROLES.map((r) => { const c = game.crew[r], old = !c || game.t - c.t > 8;
-        return `<div class="cr ${old ? 'old' : ''}" style="--rc:var(--${r})"><b>${ROLE_NAMES[r]}${bots.includes(r) ? ' (bot)' : ''}</b><span>${c ? escapeHtml(c.text) : '…'}</span></div>`; }).join('');
+        const who = bots.includes(r) ? ' (bot)' : nameOf(r) ? ` · ${escapeHtml(nameOf(r))}` : '';
+        return `<div class="cr ${old ? 'old' : ''}" style="--rc:var(--${r})"><b>${ROLE_NAMES[r]}${who}</b><span>${c ? escapeHtml(c.text) : '…'}</span></div>`; }).join('');
       if (html !== crewHtml) { crewHtml = html; $('crew').innerHTML = html; }
     }
     // Coarse states only. Exact numbers live on the stations, so the Captain has to ask for them.
@@ -293,6 +367,14 @@ export function startHost(app) {
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
       showLineup(won);
+      // Service record: every finished mission goes into the campaign (free play doesn't count).
+      if (game.mode !== 'free' && !game.recorded) {
+        game.recorded = true;
+        const crew = Object.fromEntries(ROLES.map((r) => [r, charOf(r)]).filter(([, id]) => id));
+        camp.missions.push({ id: game.mode, result: won ? 'won' : 'lost', at: new Date().toISOString(), secs: Math.round(game.t), hull: Math.round(game.hull),
+          surrendered: !!game.stats.surrendered, kills: game.stats.kills || 0, crew });
+        campChanged();
+      }
     }
     requestAnimationFrame(frame);
   }

@@ -330,3 +330,34 @@ body.in-station input, body.in-station textarea { -webkit-user-select: text; use
 .over .over-stats td { padding: 2px 18px; }
 @media (max-width: 1240px) { .lobby-sc { display: none; } .lobby-inner { grid-template-columns: auto 1fr; } }
 .over .primary { width: auto; padding: 14px 56px; margin-top: 10px; }
+
+/* Campaign strip in the lobby */
+.camp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 14px; }
+.camp input { width: 220px; margin: 0; padding: 8px 10px; font-size: 16px; }
+#camp-code-in { width: 130px; text-transform: uppercase; letter-spacing: .08em; }
+.camp b { color: var(--ink); letter-spacing: .06em; }
+button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border: none; color: var(--accent, #5cc8ff); font-size: 14px; text-decoration: underline; cursor: pointer; }
+.camp-load { display: inline-flex; gap: 6px; align-items: center; }
+.hud .ship-name { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #cfe0ff; margin-right: 8px; }
+/* Phone: character picker and name in the header */
+.st-head .who { width: auto; margin: 0 6px; padding: 2px 8px; background: none; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-size: 13px; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.charlist { display: grid; gap: 8px; max-height: 40vh; overflow: auto; }
+.charlist button { margin: 0; display: flex; justify-content: space-between; align-items: center; text-align: left; }
+.charlist button span { font-size: 13px; color: var(--mute); }
+.cover-card input#char-name { flex: 1; margin: 0; min-width: 0; }
+.cover-card .err { color: var(--bad); margin: 8px 0 0; }
+/* Viewscreen frame: the bulkhead around the main screen, just visible at the edges */
+.vframe { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  border: 12px solid #141a24; border-image: linear-gradient(160deg, #2a3546, #0d1219 55%, #1d2633) 1;
+  box-shadow: inset 0 0 0 1px rgba(150, 180, 220, .3), inset 0 0 26px rgba(0, 0, 0, .85), inset 0 0 90px rgba(0, 0, 0, .3); }
+.host.framed .vframe { display: block; }
+.vframe i { position: absolute; width: 46px; height: 46px; border: 3px solid rgba(92, 200, 255, .35); }
+.vframe i:nth-child(1) { top: -3px; left: -3px; border-right: 0; border-bottom: 0; }
+.vframe i:nth-child(2) { top: -3px; right: -3px; border-left: 0; border-bottom: 0; }
+.vframe i:nth-child(3) { bottom: -3px; left: -3px; border-right: 0; border-top: 0; }
+.vframe i:nth-child(4) { bottom: -3px; right: -3px; border-left: 0; border-top: 0; }
+/* Text inputs added for campaigns and characters, in the game's style */
+.camp input, .cover-card input#char-name { font: 500 16px/1.2 inherit; padding: 10px 12px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.camp input:focus, .cover-card input#char-name:focus { outline: none; border-color: var(--accent, #5cc8ff); }
+.vframe { border-width: 14px; box-shadow: inset 0 0 0 2px rgba(150, 180, 220, .38), inset 0 0 30px rgba(0, 0, 0, .9), inset 0 0 110px rgba(0, 0, 0, .35); }
+.vframe i { border-color: rgba(92, 200, 255, .55); }
