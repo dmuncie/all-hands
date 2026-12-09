@@ -121,8 +121,8 @@ function arrive(s) {
   const m = s.mission;
   placeShip(s, 0, 0);
   s.comms = null;
-  station(s, { ...BASTION, name: 'Bastion Station', lifeSigns: 2400, scanned: true, scanProg: 1 });
-  debrisField(s, { count: 14, x: [-700, 700], y: [-1700, -450], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 300 }], gap: 150 });
+  station(s, { ...BASTION, name: 'Bastion Station', model: 'bastion', r: 270, lifeSigns: 2400, scanned: true, scanProg: 1 });
+  debrisField(s, { count: 14, x: [-700, 700], y: [-1700, -450], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 480 }], gap: 150 });
   // Two jammers sit off our bow, Varrek's cruiser behind them. All hidden until Varrek opens the channel.
   m.jammers = lurk(s, [{ type: 'frigate', x: -420, y: -760, name: 'Ironwake Jammer' }, { type: 'frigate', x: 460, y: -820, name: 'Ironwake Jammer' }]);
   m.varrek = lurk(s, [{ type: 'destroyer', x: 60, y: -1150, name: "Varrek's Cruiser" }])[0];
@@ -170,7 +170,7 @@ function jamming(s) {
 
 function callPatrol(s, how) {
   const m = s.mission; m.patrolUp = true; m.jamming = false; m.calledBy = how;
-  const from = { x: BASTION.x, y: BASTION.y + 120 };
+  const from = { x: BASTION.x, y: BASTION.y + 330 }; // launch from the end of Bastion's southern arm
   m.patrol = [
     spawnFriendly(s, 'corvette', { ...from, x: from.x - 60, h: Math.PI / 2, name: 'ACS Vigil', armed: true, dmg: 8, rate: 2.2, cargo: 'Bastion patrol. 40 crew' }).id,
     spawnFriendly(s, 'gunboat', { ...from, x: from.x + 60, h: Math.PI / 2, name: 'ACS Lancer', armed: true, dmg: 12, rate: 3, cargo: 'Bastion patrol. 65 crew' }).id,

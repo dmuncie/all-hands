@@ -45,7 +45,7 @@ export function newGame(mode = 'free', { flags = {} } = {}) {
     hull: 100,
     tac: { lock: null, lockProg: 0, freq: 'A', beamCharge: 100, tubes: [{ state: 'loaded', prog: 1 }, { state: 'empty', prog: 0 }], torps: 7 },
     sci: { scan: null, screen: 'tactical', plot: newPlot(), scrambleUntil: 0 },
-    enemies: [], friendlies: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
+    enemies: [], friendlies: [], sites: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
     dock: { prog: 0, docked: false, transfer: 0 },
     comms: null, mission: null,
     log: [], events: [], crew: {},
@@ -226,6 +226,8 @@ export function applyInput(s, role, a, v) {
       s.sys[v].heat = 0; did(s, role, `Coolant on ${v}`); break;
     case 'scan': {
       if (v === 'RELAY' && s.relay && !s.relay.scanned) { if (s.sci.scan !== 'RELAY') did(s, role, 'Scanning the relay', true); s.sci.scan = 'RELAY'; break; }
+      const st = (s.sites || []).find((x) => x.id === v && !x.hidden && !x.scanned);
+      if (st) { if (s.sci.scan !== st.id) did(s, role, `Scanning ${st.name}`, true); s.sci.scan = st.id; break; }
       const fr = liveFriendly(s, v); if (fr) { if (s.sci.scan !== fr.id) did(s, role, `Scanning ${fr.name}`, true); s.sci.scan = fr.id; break; }
       const e = liveEnemy(s, v); if (e && s.sci.scan !== e.id) did(s, role, `Scanning ${e.scanned ? e.name : 'contact ' + e.id}`, true); s.sci.scan = e ? e.id : null; break;
     }
@@ -422,6 +424,12 @@ export function step(s, dt) {
     s.relay.scanProg = Math.min(1, s.relay.scanProg + (dt / 6) * f(s, 'sensors'));
     if (s.relay.scanProg >= 1) { s.relay.scanned = true; s.sci.scan = null; addLog(s, `Scan complete: ${s.relay.lifeSigns} life signs aboard the relay`); }
   }
+  // search sites (a mission's points of interest): the finding is hidden until Science scans it
+  const site = (s.sites || []).find((x) => x.id === s.sci.scan && !x.hidden && !x.scanned);
+  if (site && dist(ship, site) <= range) {
+    site.scanProg = Math.min(1, site.scanProg + (dt / (site.secs || 5)) * f(s, 'sensors'));
+    if (site.scanProg >= 1) { site.scanned = true; site.at = s.t; s.sci.scan = null; addLog(s, `Scan complete: ${site.name}. ${site.found}`); }
+  }
   const fscan = liveFriendly(s, s.sci.scan);
   if (fscan && !fscan.scanned && dist(ship, fscan) <= range) {
     fscan.scanProg = Math.min(1, fscan.scanProg + (dt / 4) * f(s, 'sensors'));
@@ -591,11 +599,14 @@ export function snapshot(s) {
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
-    shuttle: s.shuttle ? { x: r1(s.shuttle.x), y: r1(s.shuttle.y), h: Math.round((s.shuttle.h || 0) * 100) / 100 } : null,
+    shuttle: s.shuttle ? { x: r1(s.shuttle.x), y: r1(s.shuttle.y), h: Math.round((s.shuttle.h || 0) * 100) / 100, label: s.shuttle.label || null } : null,
     torps: s.torps.filter((p) => p.owner !== 'enemy' || dist(p, ship) <= torpDetect(s)).map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),
     debris: s.debris,
-    relay: s.relay && { x: s.relay.x, y: s.relay.y, r: s.relay.r, name: s.relay.name, scanned: s.relay.scanned, scanProg: r1(s.relay.scanProg), lifeSigns: s.relay.scanned ? s.relay.lifeSigns : null },
+    // a private message for one station only (the other phones and the main screen ignore it); shown for 75 seconds
+    whisper: s.whisper && s.t - s.whisper.at < 75 ? { to: s.whisper.to, from: s.whisper.from, text: s.whisper.text } : null,
+    sites: (s.sites || []).filter((x) => !x.hidden).map((x) => ({ id: x.id, x: x.x, y: x.y, name: x.name, scanned: x.scanned, scanProg: r1(x.scanProg), found: x.scanned ? x.found : null })),
+    relay: s.relay && { x: s.relay.x, y: s.relay.y, r: s.relay.r, name: s.relay.name, model: s.relay.model, scanned: s.relay.scanned, scanProg: r1(s.relay.scanProg), lifeSigns: s.relay.scanned ? s.relay.lifeSigns : null },
     dock: { prog: r1(s.dock.prog), docked: s.dock.docked, transfer: r1(s.dock.transfer), allowed: !!(m && m.dockAllowed), dist: s.relay ? r0(dist(ship, s.relay) - s.relay.r) : null },
     comms: s.comms && { ...s.comms, left: s.comms.expires ? Math.max(0, Math.ceil(s.comms.expires - s.t)) : null },
     lastComms: !s.comms && s.lastComms && s.t < s.lastComms.until ? { from: s.lastComms.from, text: s.lastComms.text } : null,
@@ -603,4 +614,16 @@ export function snapshot(s) {
     log: s.log,
     stats: s.stats,
   };
+}
+
+// A search site: a point Science can scan to reveal what's there (found). Missions read site.scanned.
+export function addSite(s, { x, y, name, found, secs = 5, hidden = false }) {
+  const st = { id: 'S' + (s.sites.length + 1), x, y, name, found, secs, hidden, scanned: false, scanProg: 0 };
+  s.sites.push(st); return st;
+}
+
+// Send a private message to one station's phone (it never shows on the main screen).
+export function whisper(s, to, from, text) {
+  s.whisper = { to, from, text, at: s.t };
+  tell(s, to, '!PRIVATE MESSAGE: open Comms');
 }

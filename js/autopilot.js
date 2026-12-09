@@ -152,6 +152,12 @@ const BOTS = {
       const goal = mem.onTarget ? { x: ship.x + Math.cos(ship.h) * 400, y: ship.y + Math.sin(ship.h) * 400 } : target;
       return fly(s, set, mem, goal, d > 420 ? 0.6 : 0.25);
     }
+    // Search missions: fly toward the nearest unscanned search site until it's in sensor range, then idle while Science scans.
+    const site = (s.sites || []).filter((x) => !x.hidden && !x.scanned).sort((p, q) => dist(ship, p) - dist(ship, q))[0];
+    if (site && !s.mission.escortId) {
+      if (dist(ship, site) > sensorRange(s) * 0.75) return fly(s, set, mem, site, 0.45);
+      set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0.05); return;
+    }
     // Escort missions: keep station off the flank of the ship we're protecting (beside it, not on top of it).
     const esc = s.mission && s.mission.escortId && s.friendlies.find((f) => f.id === s.mission.escortId && !f.dead);
     if (esc) {
@@ -182,7 +188,7 @@ const BOTS = {
   tactical(s, { set, act, say }) {
     const b = beat(s), foes = hostiles(s);
     // Shields: down to dock, up the rest of the time.
-    const docking = DOCK_BEATS.includes(b) && s.relay && dist(s.ship, s.relay) < 260;
+    const docking = DOCK_BEATS.includes(b) && s.relay && dist(s.ship, s.relay) - s.relay.r < 215; // measured from the station's edge, so big stations work too
     if (docking && s.shields.up) { act(s, 'tactical', 'shields', false); say('helm', 'dock-shields', 'Tactical (autopilot): shields down for docking'); }
     if (!docking && !s.dock.docked && !s.shields.up) act(s, 'tactical', 'shields', true);
     if (b === 'escape' || !foes.length) return;
@@ -261,6 +267,8 @@ const BOTS = {
     let scan = null;
     if (s.relay && !s.relay.scanned && b === 'arrive' && dist(ship, s.relay) <= range) scan = 'RELAY';
     if (!scan) { const e = hostiles(s).find((x) => !x.scanned && dist(ship, x) <= range); if (e) scan = e.id; }
+    if (!scan) { const st = (s.sites || []).find((x) => !x.hidden && !x.scanned && dist(ship, x) <= range); if (st) scan = st.id; }
+    if (!scan) { const fr = (s.friendlies || []).find((x) => !x.dead && !x.hidden && !x.scanned && x.cargo && dist(ship, x) <= range); if (fr) scan = fr.id; }
     set(s, 'science', 'scan', scan);
     for (const e of s.enemies) if (e.scanned && !e.dead) say('tactical', 'freq-' + e.id, `Science (autopilot): ${e.name} is on frequency ${e.freq}`);
     // Jump plot: turn one dial one click per decision, like a person would.

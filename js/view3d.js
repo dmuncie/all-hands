@@ -8,8 +8,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Player: Accord light cruiser. Enemies are the Ironwake faction. The sim calls the Dreadnought 'cruiser'.
 const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter' };
 const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
-// relay: Accord Hub station. sentry: Ironwake torpedo sentry (Body plus a Head that turns to aim).
-const PROP_FILES = ['relay', 'sentry'];
+// relay: the Accord relay ring. bastion: Bastion Station, the Accord starbase. sentry: Ironwake torpedo sentry.
+const PROP_FILES = ['relay', 'sentry', 'bastion'];
 // On-screen size in pixels for the top-down views (matches the old 2D sprites, a touch bigger).
 // Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
 // measured from rear renders: [x, y, z, size]. One glow per nozzle.
@@ -121,7 +121,7 @@ export async function createView3D(canvas, base = 'models/') {
     return yaw;
   }
   // Relay: domed habitat on a ribbed hub, arms out to two solar wings, a dish, and a docking runway.
-  const relayTpl = normalize(tame(loaded.relay));
+  const stationTpl = { relay: normalize(tame(loaded.relay)), bastion: normalize(tame(loaded.bastion)) };
   // Sentry: Ironwake torpedo platform. The Head turns on its turntable to face the sentry's heading; at rest it faces -Z.
   function makeSentry() {
     const yaw = new THREE.Group(), body = tame(loaded.sentry.clone(true));
@@ -182,12 +182,14 @@ export async function createView3D(canvas, base = 'models/') {
     }
 
     // relay
-    if (v.relay && !relay) { relay = relayTpl.clone(true); scene.add(relay); }
+    const model = v.relay && v.relay.model === 'bastion' ? 'bastion' : 'relay'; // missions pick which station this is
+    if (relay && v.relay && relay.userData.model !== model) { scene.remove(relay); relay = null; }
+    if (v.relay && !relay) { relay = stationTpl[model].clone(true); relay.userData.model = model; scene.add(relay); }
     if (relay) {
       relay.visible = !!v.relay;
       if (v.relay) {
-        const d = forward ? v.relay.r * 3 : Math.max(size(170), v.relay.r * 6.5); // wide: the solar wings set the length
-        relay.position.set(v.relay.x, forward ? -d * 0.1 : 0, v.relay.y); relay.scale.setScalar(d); relay.rotation.y = t * 0.05;
+        const d = forward ? v.relay.r * (model === 'bastion' ? 1.6 : 3) : model === 'bastion' ? (v.relay.r + 20) * 2 : Math.max(size(170), v.relay.r * 6.5); // Bastion: the arm tips mark where you can dock
+        relay.position.set(v.relay.x, forward ? -d * 0.1 : 0, v.relay.y); relay.scale.setScalar(d); relay.rotation.y = t * (model === 'bastion' ? 0.015 : 0.05);
       }
     }
 

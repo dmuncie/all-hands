@@ -6,7 +6,7 @@ import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShi
   win, lose, addLog, dist, spawnEnemy, spawnFriendly, liveFriendly, launchPods } from './kit.js';
 
 const BASTION = { x: 0, y: -3000 };
-const SAFE_R = 260; // the freighter is safe once it's this close to Bastion (inside the station's shields)
+const SAFE_R = 420; // the freighter is safe once it's this close to Bastion's center (inside the station's shields)
 
 export default {
   id: 'mission2c', num: 2, title: 'Kessa Hope',
@@ -118,11 +118,11 @@ function arrive(s) {
   const m = s.mission;
   placeShip(s, 0, 0);
   s.comms = null;
-  station(s, { ...BASTION, name: 'Bastion Station', lifeSigns: 2400, scanned: true, scanProg: 1 });
-  debrisField(s, { count: 16, x: [-750, 750], y: [-2500, -500], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 340 }, ...[-700, -1400, -2000, -2600].map((y) => ({ x: 90, y, r: 150 }))], gap: 170 });
+  station(s, { ...BASTION, name: 'Bastion Station', model: 'bastion', r: 270, lifeSigns: 2400, scanned: true, scanProg: 1 });
+  debrisField(s, { count: 16, x: [-750, 750], y: [-2500, -500], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 480 }, ...[-700, -1400, -2000, -2600].map((y) => ({ x: 90, y, r: 150 }))], gap: 170 });
   // The freighter is slow: about two minutes to Bastion, which is the window Kesh has.
   m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 24, shield: 80, hull: 170,
-    cargo: '12 Kessa survivors, 4 crew', route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 150 }] }).id;
+    cargo: '12 Kessa survivors, 4 crew', route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 300 }] }).id;
   m.escortId = m.hope; // the autopilot Helm keeps station on this ship
   m.jumpAllowed = false;
   setBeat(s, 'arrive', 'Escort the Kessa Hope to Bastion Station. Stay close to it.');

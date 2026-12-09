@@ -78,13 +78,13 @@ export function drawTactical(ctx, W, H, v, opt) {
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
     }
   }
-  if (v.shuttle) { // Kesh's shuttle flying over to surrender
+  if (v.shuttle) { // a shuttle crossing over (Kesh surrendering, Ven coming aboard)
     const [x, y] = P(v.shuttle), h = v.shuttle.h || 0;
     ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(1.7, 1.7);
     ctx.fillStyle = 'rgba(255, 170, 90, .35)'; ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-18, 0); ctx.lineTo(-5, 3); ctx.fill();
     ctx.fillStyle = '#f2f5fa'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 4.5); ctx.closePath(); ctx.fill();
     ctx.restore();
-    if (opt.labels) { ctx.font = '13px Chakra Petch, sans-serif'; ctx.fillStyle = '#ffc9a0'; ctx.fillText("Kesh's shuttle", x + 10, y - 8); }
+    if (opt.labels) { ctx.font = '13px Chakra Petch, sans-serif'; ctx.fillStyle = '#ffc9a0'; ctx.fillText(v.shuttle.label || "Kesh's shuttle", x + 10, y - 8); }
   }
   for (const p of v.torps || []) {
     if (opt.hideEnemyTorps && p.o === 'e') continue;
@@ -105,9 +105,18 @@ export function drawTactical(ctx, W, H, v, opt) {
   }
   if (v.relay) {
     const [x, y] = P(v.relay), r = Math.max(big ? 18 : 10, v.relay.r * sc);
-    if (!D3) drawRelay(ctx, x, y, r, { t: now, dockOpen: v.dock && v.dock.allowed });
+    if (!D3) drawRelay(ctx, x, y, r, { t: now, model: v.relay.model, dockOpen: v.dock && v.dock.allowed });
     if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
     label(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4, '#cfe8ff');
+  }
+  // search sites: a pulsing ring until Science scans them, then a small tick
+  for (const st of v.sites || []) {
+    const [x, y] = P(st), r = Math.max(big ? 14 : 9, 30 * sc);
+    if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
+    ctx.strokeStyle = st.scanned ? 'rgba(61,220,151,0.55)' : `rgba(159,220,255,${0.45 + 0.3 * Math.sin(now * 3)})`;
+    ctx.setLineDash(st.scanned ? [] : [3, 4]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    if (!st.scanned && st.scanProg > 0) { ctx.strokeStyle = '#9fdcff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r + 3, -Math.PI / 2, -Math.PI / 2 + st.scanProg * Math.PI * 2); ctx.stroke(); }
+    label(st.name + (st.scanned ? ' ✓' : ''), x + r + 6, y - r, st.scanned ? '#7fe0b4' : '#9fdcff');
   }
   // friendly ships: drawn on every screen with their names (they aren't secret)
   for (const fr of v.friendlies || []) {
@@ -250,7 +259,7 @@ export function drawForward(ctx, W, H, v, t, part) {
       const size = Math.max(14, near * ({ destroyer: 3.2, frigate: 2.4, cruiser: 6.5, platform: 3 }[o.type] || 3));
       drawEnemy(ctx, x, y, (o.h - ship.h) - Math.PI / 2, o.type, size, { t, passive: o.passive });
     } else if (kind === 'rock') drawDebris(ctx, x, y, o, Math.max(3, near * o.r / 14), t);
-    else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, dockOpen: v.dock && v.dock.allowed });
+    else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, model: v.relay.model, dockOpen: v.dock && v.dock.allowed });
   }
   }
   for (const f of v.fx || []) if (f.k === 'beam') {

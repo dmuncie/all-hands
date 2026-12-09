@@ -98,10 +98,11 @@ export function drawFriendly(ctx, x, y, h, type, size, o = {}) {
 // ------------------------------------------------------------------- relay
 // Accord relay: a ring on four spokes around a central hub (evenodd keeps the gaps in the ring open).
 export function drawRelay(ctx, x, y, r, o = {}) {
-  const t = o.t || 0, k = r * 1.7;
+  const t = o.t || 0, k = o.model === 'bastion' ? r * 1.07 : r * 1.7; // Bastion's arm tips sit at the docking edge
   ctx.save(); ctx.translate(x, y); ctx.rotate(-Math.PI / 2); ctx.scale(k, k); ctx.lineWidth = 1.5 / k;
-  ctx.fillStyle = '#8a97a8'; ctx.fill(SH.relay.hull, 'evenodd');
-  ctx.fillStyle = '#dfe8f2'; ctx.fill(SH.relay.top);
+  const sh = SH[o.model === 'bastion' ? 'bastion' : 'relay']; // Bastion Station: a starbase with four docking arms
+  ctx.fillStyle = '#8a97a8'; ctx.fill(sh.hull, 'evenodd');
+  ctx.fillStyle = '#dfe8f2'; ctx.fill(sh.top);
   ctx.restore();
   // status light on the core: green when docking is open
   const lights = Math.sin(t * 2.5) > 0;

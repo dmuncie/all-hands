@@ -533,18 +533,20 @@ const BUILD = {
         last = s;
         scanning = s.sci.scan == null ? null : String(s.sci.scan); // stay in step with the host (scan finished, target lost)
         // Live hail, or the outcome of the last one for 20 seconds, or nothing.
-        const c = s.comms, done = !c && s.lastComms, key = c ? c.id + c.text : done ? 'done' + done.text : '';
+        const c = s.comms, wh = !c && s.whisper && s.whisper.to === 'science' ? s.whisper : null, done = !c && !wh && s.lastComms;
+        const key = c ? c.id + c.text : wh ? 'wh' + wh.text : done ? 'done' + done.text : '';
         $('c-left').textContent = c && c.left != null ? `answer in ${c.left}s` : '';
         const flag = (name, on) => body.querySelector(`[data-tab="${name}"]`).classList.toggle('alert', !!on);
-        flag('comms', c);
+        flag('comms', c || wh);
         flag('jump', s.mission && s.mission.jumpAllowed && !s.sci.plot.ready);
         flag('contacts', (s.relay && !s.relay.scanned && range(s, s.relay) <= s.sci.range) || s.enemies.some((e) => !e.scanned && range(s, e) <= s.sci.range));
         if (key !== commsKey) { // only rebuild when the hail changes, so buttons don't flicker under a finger
           commsKey = key;
           $('comms').classList.toggle('hot', !!c);
           $('comms').classList.toggle('after', !!done);
-          $('c-from').textContent = c ? `Hail from ${c.from}` : done ? `Last hail: ${done.from}` : 'Comms';
-          $('c-msg').textContent = c ? c.text : done ? done.text : 'No hails';
+          $('comms').classList.toggle('whisper', !!wh);
+          $('c-from').textContent = c ? `Hail from ${c.from}` : wh ? `Private message: ${wh.from}` : done ? `Last hail: ${done.from}` : 'Comms';
+          $('c-msg').textContent = c ? c.text : wh ? `${wh.text}\n\nOnly your phone got this. It's your call who else hears it.` : done ? done.text : 'No hails';
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }
@@ -577,13 +579,18 @@ const BUILD = {
             <div class="small">${r} m · hull ${pct(fr.hull, fr.maxHull)}% · ${fr.scanned ? esc(fr.cargo || 'nothing unusual') : inR ? `scan ${Math.round(fr.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px"><i class="${fr.scanned ? hpClass(pct(fr.hull, fr.maxHull)) : ''}" style="width:${fr.scanned ? pct(fr.hull, fr.maxHull) : Math.round(fr.scanProg * 100)}%"></i></div></div>
             <button class="btn ${scanning === String(fr.id) ? 'on' : 'role'}" data-scan="${fr.id}" ${fr.scanned ? 'disabled' : ''}>${fr.scanned ? 'Done' : scanning === String(fr.id) ? 'Pause' : fr.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; }).join('');
-        setHTML($('contacts'), relayRow + friendRows + s.enemies.map((e) => {
+        const siteRows = (s.sites || []).map((st) => { const r = range(s, st), inR = r <= s.sci.range;
+          return `<div class="contact site"><div><b>${esc(st.name)}</b>
+            <div class="small">${r} m · ${st.scanned ? esc(st.found) : inR ? `scan ${Math.round(st.scanProg * 100)}%` : 'out of sensor range'}</div>
+            ${st.scanned ? '' : `<div class="bar" style="margin-top:4px"><i style="width:${Math.round(st.scanProg * 100)}%"></i></div>`}</div>
+            <button class="btn ${scanning === st.id ? 'on' : 'role'}" data-scan="${st.id}" ${st.scanned ? 'disabled' : ''}>${st.scanned ? 'Done' : scanning === st.id ? 'Pause' : st.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; }).join('');
+        setHTML($('contacts'), relayRow + siteRows + friendRows + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${r} m · ${e.scanned ? `hull ${pct(e.hull, e.maxHull)}% · shields ${pct(e.shield, e.maxShield)}%` : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px">${e.scanned ? `<i class="${hpClass(pct(e.hull, e.maxHull))}" style="width:${pct(e.hull, e.maxHull)}%"></i>` : `<i style="width:${Math.round(e.scanProg * 100)}%"></i>`}</div></div>
             <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
-        }).join('') || (relayRow || friendRows ? '' : '<p class="small">No contacts</p>'));
+        }).join('') || (relayRow || friendRows || siteRows ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;
         $('reading').textContent = p.target ? p.target.join(' · ') : '? · ? · ?';

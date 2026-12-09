@@ -411,3 +411,7 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .cap-log div:first-child { color: var(--captain); }
 .tv-comms { bottom: 168px; }
 .contact.friend b { color: #9fdcff; }
+.contact.site b { color: #9fdcff; }
+.pane.comms.whisper { border-color: #b48cff; box-shadow: 0 0 0 1px #b48cff55; }
+.pane.comms.whisper #c-from { color: #c9a8ff; }
+.pane.comms.whisper .msg { white-space: pre-line; }
