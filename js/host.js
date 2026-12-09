@@ -43,7 +43,8 @@ export function startHost(app) {
             <div class="slots" id="slots"></div>
             <div class="row" style="gap:8px;margin:0 0 4px"><button class="secondary" id="auto" style="width:auto;margin:0;padding:10px 16px">Autopilot for empty stations: ON</button><button class="secondary" id="frame-btn" style="width:auto;margin:0;padding:10px 16px">Viewscreen frame: ON</button></div>
             <p class="small" style="margin:0 0 8px">Bots crew any station nobody picked. Players can join mid-game and take over.</p>
-            <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
+            <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary hidden" id="replay1" style="width:auto;margin-top:18px;padding:16px 24px">Replay Mission 1</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
+            <p class="small hidden" id="next-note" style="margin-top:8px"></p>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
           <div class="sc-wrap lobby-sc"><canvas id="lobby-sc"></canvas><div class="sc-labels" id="lobby-labels"></div></div>
@@ -147,6 +148,17 @@ export function startHost(app) {
     const n = camp.missions.length, crew = Object.keys(camp.crew).length;
     $('camp-info').textContent = `${n ? n + (n === 1 ? ' mission' : ' missions') + ' flown' : 'new'}${crew ? ` · ${crew} crew` : ''}`;
     $('h-ship').textContent = camp.ship;
+    // The launch button follows the story: the next mission on this campaign's branch.
+    const M = launchTarget();
+    $('launch').textContent = `Launch Mission ${M.num}: ${M.title}`;
+    $('replay1').classList.toggle('hidden', M.id === 'mission1');
+    const built = nextMission(camp);
+    $('next-note').classList.toggle('hidden', !!built);
+    $('next-note').textContent = built ? '' : "Your crew's next mission is still being written. Replay Mission 1 or try another branch with a new campaign.";
+  }
+  function launchTarget() {
+    const want = new URLSearchParams(location.search).get('m'); // testing: ?m=mission2a
+    return (want && MISSIONS[want]) || nextMission(camp) || MISSIONS.mission1;
   }
   // A phone picks a character (existing id) or names a new one.
   function pickChar(cl, m) {
@@ -211,7 +223,8 @@ export function startHost(app) {
     hideLobbyShip(); hideLineup();
     broadcastAll({ t: 'start' });
   }
-  $('launch').addEventListener('click', () => launch('mission1'));
+  $('launch').addEventListener('click', () => launch(launchTarget().id));
+  $('replay1').addEventListener('click', () => launch('mission1'));
   $('free').addEventListener('click', () => launch('free'));
   $('debrief-btn').addEventListener('click', () => startScene());
   $('restart').addEventListener('click', () => {
@@ -467,7 +480,7 @@ export function startHost(app) {
     // objective, banner, hail
     const m = v.mission;
     $('objective').classList.toggle('hidden', !m || !running || !!game.over);
-    if (m) { $('obj-title').textContent = `Mission 1: ${m.title}`; $('obj-text').textContent = m.objective; }
+    if (m) { $('obj-title').textContent = `Mission ${m.num || 1}: ${m.title}`; $('obj-text').textContent = m.objective; }
     $('flash').classList.toggle('hidden', !(m && m.flash) || !!game.over); if (m && m.flash) $('flash').textContent = m.flash;
     $('tv-comms').classList.toggle('hidden', !v.comms);
     if (v.comms) { tvHail.say(v.comms.who || v.comms.from, v.comms.text, { title: v.comms.who ? null : 'Incoming hail' }); tvHail.extra.textContent = 'Science/Ops: answer the hail'; }

@@ -1,11 +1,12 @@
-// Every mission, and which one comes next in a campaign.
 import m1 from './m1.js';
+import m2a from './m2a.js';
+export const MISSIONS = { [m1.id]: m1, [m2a.id]: m2a };
 
-export const MISSIONS = { [m1.id]: m1 };
-
-// The next mission for a campaign, from what the crew has decided so far. null: the story so far is all built.
+// The next mission for this campaign, following the story branches. null: the next one isn't built yet.
 export function nextMission(camp) {
   const won = new Set((camp.missions || []).filter((m) => m.result === 'won').map((m) => m.id));
-  if (!won.has('mission1') || !camp.flags || !camp.flags.kesh && camp.flags.keshFate !== 'escaped') return MISSIONS.mission1;
+  const f = camp.flags || {};
+  if (!won.has('mission1')) return MISSIONS.mission1;
+  if (f.kesh === 'handover' && !won.has('mission2a')) return MISSIONS.mission2a;
   return null;
 }

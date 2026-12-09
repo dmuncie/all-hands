@@ -59,6 +59,7 @@ export function createAutopilot() {
 
 // ------------------------------------------------------------- helpers
 const beat = (s) => (s.mission ? s.mission.beat : 'free');
+const DOCK_BEATS = ['rescue', 'dock']; // beats where the job is docking at the station
 const hostiles = (s) => s.enemies.filter((e) => !e.dead && !e.hidden && !e.dormant && !e.fleeing && !e.passive)
   .sort((a, b) => dist(s.ship, a) - dist(s.ship, b));
 const inCombat = (s) => hostiles(s).some((e) => dist(s.ship, e) < 1000);
@@ -143,7 +144,7 @@ const BOTS = {
     }
     const foes = hostiles(s);
     const target = foes.find((e) => e.id === s.tac.lock) || foes[0];
-    if (target && dist(ship, target) < 1100 && b !== 'rescue') {
+    if (target && dist(ship, target) < 1100 && !DOCK_BEATS.includes(b)) {
       // Keep the target roughly ahead for Tactical's beams, but don't chase it to the degree: hold course while
       // it's inside the arc, and only come about once it drifts well out (no left-right hunting).
       const off = Math.abs(angDiff(ship.h, bearing(ship, target))), d = dist(ship, target);
@@ -151,9 +152,9 @@ const BOTS = {
       const goal = mem.onTarget ? { x: ship.x + Math.cos(ship.h) * 400, y: ship.y + Math.sin(ship.h) * 400 } : target;
       return fly(s, set, mem, goal, d > 420 ? 0.6 : 0.25);
     }
-    if (s.relay && (b === 'arrive' || b === 'rescue')) {
+    if (s.relay && (b === 'arrive' || DOCK_BEATS.includes(b))) {
       const d = dist(ship, s.relay) - s.relay.r;
-      if (b === 'rescue') {
+      if (DOCK_BEATS.includes(b)) {
         // Slow down as we close in, so we arrive under docking speed instead of overshooting.
         if (d < 40) {
           set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0);
@@ -174,7 +175,7 @@ const BOTS = {
   tactical(s, { set, act, say }) {
     const b = beat(s), foes = hostiles(s);
     // Shields: down to dock, up the rest of the time.
-    const docking = b === 'rescue' && s.relay && dist(s.ship, s.relay) < 260;
+    const docking = DOCK_BEATS.includes(b) && s.relay && dist(s.ship, s.relay) < 260;
     if (docking && s.shields.up) { act(s, 'tactical', 'shields', false); say('helm', 'dock-shields', 'Tactical (autopilot): shields down for docking'); }
     if (!docking && !s.dock.docked && !s.shields.up) act(s, 'tactical', 'shields', true);
     if (b === 'escape' || !foes.length) return;
@@ -184,6 +185,11 @@ const BOTS = {
     if ((s.dock.docked || s.dock.prog > 0) && plat && s.tac.lock !== plat.id && dist(s.ship, plat) <= LOCK_RANGE) {
       act(s, 'tactical', 'lock', plat.id);
       say('helm', 'plat', 'Tactical (autopilot): targeting the stealth sentry with torpedoes');
+    }
+    // Boarding shuttles are the emergency: drop whatever we're on and beam them.
+    const pod = foes.filter((e) => e.type === 'pod' && dist(s.ship, e) <= LOCK_RANGE).sort((a, c) => dist(s.ship, a) - dist(s.ship, c))[0];
+    if (pod && !(foes.find((e) => e.id === s.tac.lock) || {}).type?.includes('pod')) {
+      act(s, 'tactical', 'lock', pod.id); say('helm', 'pod-' + pod.id, 'Tactical (autopilot): boarding shuttle! Locking on');
     }
     let target = foes.find((e) => e.id === s.tac.lock);
     if (!target) {
@@ -235,6 +241,10 @@ const BOTS = {
       else if (s.comms.id === 'surrender') {
         say('tactical', 'surrender', 'Science (autopilot): they want to surrender. Accepting in 12 seconds unless someone objects');
         if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', 'accept');
+      } else if (s.comms.options && s.comms.options.length === 1) { if (s.t - mem.commsAt > 3) act(s, 'science', 'comms', s.comms.options[0].id); }
+      else if (s.comms.options && s.comms.options.length) { // any other choice: give the humans 12 seconds, then take the first option
+        say('tactical', 'hail-' + s.comms.id, `Science (autopilot): ${s.comms.from} is hailing. Answering "${s.comms.options[0].label}" in 12 seconds unless someone objects`);
+        if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', s.comms.options[0].id);
       }
     }
     // Torpedo countdown for a human Helm runs every tick (see countdown), not at bot pace.

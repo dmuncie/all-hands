@@ -55,7 +55,7 @@ export const fighting = (s, ids) => byIds(s, ids).filter((e) => !e.dead && !e.fl
 // ---- docking: call each step during a docking beat. Returns true the moment the transfer completes.
 // secs: how long the transfer takes while docked. label: what's being transferred, for the objective line.
 export function dockTransfer(s, dt, { secs = 45, label = 'Transferring', threat = null } = {}) {
-  const m = s.mission; m.dockAllowed = true;
+  const m = s.mission; m.dockAllowed = true; m.dockLabel = label;
   if (s.dock.docked) {
     s.dock.transfer = Math.min(1, s.dock.transfer + dt / secs);
     const pct = Math.round(s.dock.transfer * 100);

@@ -67,7 +67,7 @@ export function spawnEnemy(s, type, opts = {}) {
   let x = opts.x, y = opts.y;
   if (x == null) { const a = rand(0, Math.PI * 2); x = s.ship.x + Math.cos(a) * (opts.range || 900); y = s.ship.y + Math.sin(a) * (opts.range || 900); }
   const e = {
-    id: 'E' + nextId++, type, name: T.name, x, y, h: 0,
+    id: 'E' + nextId++, type, name: opts.name || T.name, x, y, h: 0,
     shield: T.shield, hull: T.hull, maxShield: T.shield, maxHull: T.hull,
     freq: FREQS[Math.floor(rand(0, 3))], scanned: false, scanProg: 0,
     orbitAng: Math.atan2(y - s.ship.y, x - s.ship.x), orbitDir: Math.random() < 0.5 ? 1 : -1,
@@ -85,7 +85,7 @@ export function spawnFriendly(s, type, opts = {}) {
   const f = { id: 'F' + nextId++, type, name: opts.name || T.name, x: opts.x || 0, y: opts.y || 0, h: opts.h || 0, v: 0,
     speed: opts.speed || T.speed, route: opts.route ? opts.route.map((p) => ({ ...p })) : [], side: opts.side || 'accord',
     shield: T.shield, hull: T.hull, maxShield: T.shield, maxHull: T.hull, lastHit: -99, dead: false,
-    cargo: opts.cargo || null, scanned: false, scanProg: 0, tint: opts.tint || null, hidden: !!opts.hidden };
+    cargo: opts.cargo || null, armed: !!opts.armed, dmg: opts.dmg, rate: opts.rate, scanned: false, scanProg: 0, tint: opts.tint || null, hidden: !!opts.hidden };
   s.friendlies.push(f);
   return f;
 }
@@ -279,13 +279,13 @@ function fireTube(s, i) {
   addLog(s, 'Torpedo away'); did(s, 'tactical', 'Torpedo away!');
 }
 
-export function damageEnemy(s, e, dmg) {
+export function damageEnemy(s, e, dmg, byFriend = false) {
   e.lastHit = s.t;
   if (e.dormant) { e.dormant = false; e.hidden = false; }
   const absorbed = Math.min(e.shield, dmg);
   e.shield -= absorbed; e.hull -= dmg - absorbed;
   if (e.hull <= 0) {
-    e.dead = true; e.respawnAt = s.t + 8; s.stats.kills++;
+    e.dead = true; e.respawnAt = s.t + 8; if (!byFriend) s.stats.kills++;
     s.fx.push({ k: 'boom', x: e.x, y: e.y, until: s.t + 1.2, d: 1.2, big: true });
     addLog(s, e.name + ' destroyed');
     if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
@@ -378,7 +378,7 @@ export function step(s, dt) {
       if (close && ship.v < DOCK_SPEED && !s.shields.up) {
         if (s.dock.prog === 0) addLog(s, 'Docking clamps engaging…');
         s.dock.prog = Math.min(1, s.dock.prog + dt / 5);
-        if (s.dock.prog >= 1) { s.dock.docked = true; ship.throttle = 0; addLog(s, 'Docked. Transferring survivors'); }
+        if (s.dock.prog >= 1) { s.dock.docked = true; ship.throttle = 0; addLog(s, `Docked. ${(s.mission && s.mission.dockLabel) || 'Transferring'}`); }
       } else s.dock.prog = Math.max(0, s.dock.prog - dt / 2);
     }
   }
@@ -458,6 +458,16 @@ export function step(s, dt) {
     fr.x += Math.cos(fr.h) * fr.v * dt; fr.y += Math.sin(fr.h) * fr.v * dt;
     for (const rock of s.debris) { const rr = rock.r + 30, dd = dist(fr, rock); if (dd < rr) { const a = bearing(rock, fr); fr.x = rock.x + Math.cos(a) * rr; fr.y = rock.y + Math.sin(a) * rr; } }
     if (s.t - fr.lastHit > 4) fr.shield = Math.min(fr.maxShield, fr.shield + 3 * dt);
+    // armed friendlies (an escort or patrol) beam the nearest Ironwake ship in range, boarding shuttles first
+    if (fr.armed && s.t >= (fr.fireAt || 0)) {
+      const foes = s.enemies.filter((e) => !e.dead && !e.dormant && !e.hidden && !e.held && !e.passive && dist(fr, e) < 480);
+      const tgt = foes.sort((a, b) => (b.type === 'pod') - (a.type === 'pod') || dist(fr, a) - dist(fr, b))[0];
+      if (tgt) {
+        fr.fireAt = s.t + (fr.rate || 2.6);
+        s.fx.push({ k: 'beam', x1: fr.x, y1: fr.y, x2: tgt.x, y2: tgt.y, until: s.t + 0.3 });
+        damageEnemy(s, tgt, tgt.type === 'pod' ? 99 : (fr.dmg || 9), true);
+      }
+    }
   }
 
   // enemies
@@ -589,7 +599,7 @@ export function snapshot(s) {
     dock: { prog: r1(s.dock.prog), docked: s.dock.docked, transfer: r1(s.dock.transfer), allowed: !!(m && m.dockAllowed), dist: s.relay ? r0(dist(ship, s.relay) - s.relay.r) : null },
     comms: s.comms && { ...s.comms, left: s.comms.expires ? Math.max(0, Math.ceil(s.comms.expires - s.t)) : null },
     lastComms: !s.comms && s.lastComms && s.t < s.lastComms.until ? { from: s.lastComms.from, text: s.lastComms.text } : null,
-    mission: m && { title: m.title, beat: m.beat, objective: m.objective, flash: m.flash, jumpAllowed: !!m.jumpAllowed },
+    mission: m && { title: m.title, num: m.num, beat: m.beat, objective: m.objective, flash: m.flash, jumpAllowed: !!m.jumpAllowed },
     log: s.log,
     stats: s.stats,
   };
