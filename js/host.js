@@ -6,6 +6,7 @@ import { createAutopilot } from './autopilot.js';
 import * as Camp from './campaign.js';
 import { createHail } from './hail.js';
 import { debriefFor } from './scenes.js';
+import { MISSIONS, nextMission } from './missions/index.js';
 
 const ROLES = ['helm', 'tactical', 'engineering', 'science'];
 const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops', captain: 'Captain' };
@@ -205,7 +206,7 @@ export function startHost(app) {
 
   $('auto').addEventListener('click', () => { autopilotOn = !autopilotOn; renderSlots(); });
   function launch(mode) {
-    game = newGame(mode); ap = createAutopilot(); running = true; startedAt = performance.now();
+    game = newGame(mode, { flags: camp.flags }); ap = createAutopilot(); running = true; startedAt = performance.now();
     $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
     hideLobbyShip(); hideLineup();
     broadcastAll({ t: 'start' });
@@ -368,7 +369,7 @@ export function startHost(app) {
     setTimeout(() => { if (!scene) return; scene.phase = 'after'; scene.lines = (scene.def.after && scene.def.after[opt]) || []; scene.i = 0; if (scene.lines.length) showLine(); else endScene(); }, 3500);
   }
   function endScene() {
-    if (scene && scene.def.fate) camp.flags.keshFate = camp.flags.keshFate || scene.def.fate;
+    if (scene && scene.def.fate) camp.flags.keshFate = scene.def.fate;
     scene = null; Camp.save(camp); game.deb = 'done';
     $('scene').classList.add('hidden'); $('restart').classList.remove('hidden');
     broadcastAll({ t: 'scene', s: null });
@@ -476,10 +477,8 @@ export function startHost(app) {
       $('over-title').textContent = won ? 'MISSION COMPLETE' : 'SHIP DESTROYED';
       const rows = [['Time', fmt(game.over.at)], ['Hull remaining', Math.round(game.hull) + '%']];
       // Only show mission rows the crew actually reached, so a loss doesn't spoil what comes later.
-      if (game.mode === 'mission1') {
-        if (game.relay && game.relay.scanned) rows.push(['Survivors saved', `${st.survivors} of ${game.relay.lifeSigns}`]);
-        if (game.mission.offered) rows.push(['Ironwake surrender', st.surrendered ? 'Accepted' : 'Refused']);
-      }
+      const M = MISSIONS[game.mode];
+      if (M && M.endRows) rows.push(...M.endRows(game));
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
       showLineup(won);

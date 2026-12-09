@@ -22,7 +22,7 @@ export const TYPES = {
   platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
 };
 
-export function newGame(mode = 'free') {
+export function newGame(mode = 'free', { flags = {} } = {}) {
   const sys = {};
   for (const k of SYSTEMS) sys[k] = { dmg: 0, heat: 0, offlineUntil: 0, fire: false, fireProg: 0 };
   const s = {
@@ -42,8 +42,8 @@ export function newGame(mode = 'free') {
     log: [], events: [], crew: {},
     stats: { hits: 0, fires: 0, kills: 0, dodged: 0, survivors: 0, surrendered: null },
   };
-  if (mode === 'mission1') missionStart(s);
-  else { spawnEnemy(s, 'frigate', { range: 900 }); addLog(s, 'Systems online. Unknown contact on sensors.'); }
+  s.flags = { ...flags }; // campaign decisions so far, for missions that change with them
+  if (!missionStart(s)) { spawnEnemy(s, 'frigate', { range: 900 }); addLog(s, 'Systems online. Unknown contact on sensors.'); }
   return s;
 }
 
