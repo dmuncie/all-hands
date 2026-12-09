@@ -4,9 +4,11 @@ import { newGame, step, applyInput, snapshot, SYSTEMS, BEAM_RANGE } from './sim.
 import { fitCanvas, drawTactical, drawForward, drawStars } from './draw.js';
 import { createAutopilot } from './autopilot.js';
 import * as Camp from './campaign.js';
+import { createHail } from './hail.js';
+import { debriefFor } from './scenes.js';
 
 const ROLES = ['helm', 'tactical', 'engineering', 'science'];
-const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops' };
+const ROLE_NAMES = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science/Ops', captain: 'Captain' };
 const TICK = 1 / 30, SEND_MS = 100;
 
 export function startHost(app) {
@@ -47,8 +49,9 @@ export function startHost(app) {
         </div></div>
         <div class="objective hidden" id="objective"><span class="small" id="obj-title"></span><div id="obj-text"></div></div>
         <div class="flash hidden" id="flash"></div>
-        <div class="tv-comms hidden" id="tv-comms"><div class="small" id="tvc-from"></div><div id="tvc-text"></div><div class="small" style="margin-top:6px">Science/Ops: answer the hail</div></div>
-        <div class="over hidden" id="over"><div class="over-card"><h2 id="over-title">SHIP DESTROYED</h2><div class="sc-wrap over-sc"><canvas id="over-sc"></canvas><div class="sc-labels" id="over-labels"></div></div><table class="over-stats" id="over-stats"></table><button class="primary" id="restart">Back to lobby</button></div></div>
+        <div class="tv-comms hidden" id="tv-comms"><div id="tvc-hail"></div></div>
+        <div class="over hidden" id="over"><div class="over-card"><h2 id="over-title">SHIP DESTROYED</h2><div class="sc-wrap over-sc"><canvas id="over-sc"></canvas><div class="sc-labels" id="over-labels"></div></div><table class="over-stats" id="over-stats"></table><div class="row" style="gap:12px;justify-content:center"><button class="primary hidden" id="debrief-btn">Debrief</button><button class="primary" id="restart">Back to lobby</button></div></div></div>
+        <div class="scene hidden" id="scene"><div class="scene-card"><div id="scene-hail"></div><div class="scene-vote hidden" id="scene-vote"></div><div class="small scene-hint" id="scene-hint"></div></div></div>
         <div class="debug hidden" id="debug"></div>
         <div class="corner hidden" id="corner"><div class="qr-sm" id="qr-sm"></div><div><div class="small">Join or rejoin</div><b id="c-code"></b><div id="c-open" class="small"></div></div></div>
       </div>
@@ -84,6 +87,7 @@ export function startHost(app) {
       if (m.t === 'rtt') { cl.rtt = m.ms; cl.fps = m.fps; return; }
       if (m.t === 'in' && cl.role && running) applyInput(game, cl.role, m.a, m.v);
       if (m.t === 'char' && cl.role) return pickChar(cl, m);
+      if ((m.t === 'vote' || m.t === 'decide' || m.t === 'next') && cl.role) return sceneMsg(cl, m);
     },
     onClose(conn) { dropClient(conn.id); },
     onError(err) { $('join-url').textContent = 'Network error: ' + (err.message || err.type) + '. Reload to try again.'; },
@@ -111,7 +115,7 @@ export function startHost(app) {
   }, 1000);
 
   function hello(cl, m) {
-    if (!ROLES.includes(m.role)) return cl.conn.send({ t: 'reject', reason: 'Unknown station' });
+    if (!ROLES.includes(m.role) && m.role !== 'captain') return cl.conn.send({ t: 'reject', reason: 'Unknown station' });
     const holder = holders[m.role];
     const holderLive = holder && [...clients.values()].some((c) => c !== cl && c.clientId === holder && c.role === m.role && performance.now() - c.lastSeen < SILENT_MS);
     if (holderLive && holder !== m.clientId) return cl.conn.send({ t: 'reject', reason: `${ROLE_NAMES[m.role]} is taken. Pick another station` });
@@ -122,6 +126,7 @@ export function startHost(app) {
     cl.role = m.role; cl.clientId = m.clientId; holders[m.role] = m.clientId;
     cl.conn.send({ t: 'welcome', role: m.role, code, running, camp: campInfo() });
     renderSlots();
+    if (scene) sendScene();
   }
 
   // ---- Campaign: ship name, crew roster, missions flown. Saved here and on the server under its code.
@@ -188,7 +193,8 @@ export function startHost(app) {
   function renderSlots() {
     const aboard = ROLES.filter((r) => holders[r]);
     $('slots').innerHTML = ROLES.map((r) => { const who = nameOf(r);
-      return `<div class="slot ${holders[r] ? 'on' : ''} ${!holders[r] && autopilotOn ? 'auto' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? (who ? escapeHtml(who) : 'Joining…') : autopilotOn ? 'Autopilot' : 'Open'}</div>`; }).join('');
+      return `<div class="slot ${holders[r] ? 'on' : ''} ${!holders[r] && autopilotOn ? 'auto' : ''}" data-role="${r}"><b>${ROLE_NAMES[r]}</b>${holders[r] ? (who ? escapeHtml(who) : 'Joining…') : autopilotOn ? 'Autopilot' : 'Open'}</div>`; }).join('')
+      + `<div class="slot captain ${holders.captain ? 'on' : ''}" data-role="captain"><b>Captain</b>${holders.captain ? (nameOf('captain') ? escapeHtml(nameOf('captain')) : 'Joining…') : 'Optional'}</div>`;
     $('h-players').textContent = aboard.length;
     const open = ROLES.filter((r) => !holders[r]).map((r) => ROLE_NAMES[r]);
     $('c-open').textContent = !open.length ? 'All stations crewed' : autopilotOn ? `Autopilot: ${open.join(', ')}. Scan to take over` : `Open: ${open.join(', ')}`;
@@ -206,10 +212,11 @@ export function startHost(app) {
   }
   $('launch').addEventListener('click', () => launch('mission1'));
   $('free').addEventListener('click', () => launch('free'));
+  $('debrief-btn').addEventListener('click', () => startScene());
   $('restart').addEventListener('click', () => {
     running = false; game = newGame('free');
     $('over').classList.add('hidden'); $('corner').classList.add('hidden'); $('lobby').classList.remove('hidden');
-    hideLineup(); showLobbyShip();
+    hideLineup(); showLobbyShip(); clearTimeout(sceneTimer); pendingScene = null;
     broadcastAll({ t: 'lobby' });
   });
   window.addEventListener('keydown', (e) => {
@@ -295,6 +302,115 @@ export function startHost(app) {
   function hideLineup() { if (overSc) { overSc.then((s) => s && s.stop()); overSc = null; } }
   showLobbyShip();
 
+  // ---- Scenes: debrief hails on the main screen, then a crew vote and the Captain's call.
+  // Phones vote; the Captain's phone (if anyone is Captain) makes the final decision.
+  // With no Captain, the majority decides once everyone has voted or time runs out.
+  const tvHail = createHail($('tvc-hail'), { compact: true });
+  const sceneHail = createHail($('scene-hail'));
+  const VOTE_SECS = 45;
+  let scene = null, pendingScene = null, sceneTimer = null;
+  const voters = () => [...clients.values()].filter((c) => ROLES.includes(c.role));
+  function tally() {
+    const n = Object.fromEntries(scene.def.vote.opts.map((o) => [o.id, 0]));
+    for (const c of voters()) { const v = scene.votes.get(c.clientId); if (v in n) n[v]++; }
+    return n;
+  }
+  function startScene() {
+    clearTimeout(sceneTimer);
+    if (!pendingScene || scene) return;
+    scene = { def: pendingScene, lines: [...pendingScene.lines], i: 0, phase: 'lines', votes: new Map(), decided: null };
+    game.deb = 'running';
+    pendingScene = null;
+    $('debrief-btn').classList.add('hidden');
+    $('scene').classList.remove('hidden');
+    showLine();
+  }
+  function showLine() {
+    const l = scene.lines[scene.i];
+    sceneHail.say(l.who, l.text); $('scene-vote').classList.add('hidden');
+    $('scene-hint').textContent = holders.captain ? 'Captain: tap Next on your phone' : 'Press Space or click to continue';
+    sendScene();
+  }
+  function nextLine() {
+    if (!scene || scene.phase === 'vote' || scene.phase === 'decided') return;
+    if (sceneHail.readFor() === 0) { sceneHail.skip(); return; }   // first tap finishes the line, second moves on
+    scene.i++;
+    if (scene.i < scene.lines.length) return showLine();
+    if (scene.phase === 'lines' && scene.def.vote) return startVote();
+    endScene();
+  }
+  function startVote() {
+    scene.phase = 'vote'; scene.voteEnds = performance.now() + VOTE_SECS * 1000;
+    $('scene-vote').classList.remove('hidden');
+    renderVote(); sendScene();
+  }
+  function renderVote() {
+    const v = scene.def.vote, n = tally(), total = voters().length, cast = Object.values(n).reduce((a, b) => a + b, 0);
+    const left = Math.max(0, Math.ceil((scene.voteEnds - performance.now()) / 1000));
+    $('scene-vote').innerHTML = `<h3>${escapeHtml(v.q)}</h3>` + v.opts.map((o) => `<div class="vopt"><span>${escapeHtml(o.label)}</span><b>${n[o.id]}</b><i style="width:${total ? (n[o.id] / total) * 100 : 0}%"></i></div>`).join('')
+      + `<p class="small">${cast} of ${total} crew voted · ${holders.captain ? 'The Captain decides' : `Majority decides in ${left}s`}</p>`;
+    $('scene-hint').textContent = 'Crew: vote on your phones';
+  }
+  function decide(opt, byCaptain) {
+    if (!scene || scene.phase !== 'vote') return;
+    const v = scene.def.vote, n = tally();
+    const top = Math.max(...Object.values(n)), leaders = Object.keys(n).filter((k) => n[k] === top);
+    const crewPick = top > 0 && leaders.length === 1 ? leaders[0] : null;
+    scene.decided = opt; scene.phase = 'decided'; // a short pause on the result before the follow-up hails
+    const label = v.opts.find((o) => o.id === opt).label;
+    const overruled = byCaptain && crewPick && crewPick !== opt;
+    camp.flags[v.id] = opt;
+    camp.decisions = camp.decisions || [];
+    camp.decisions.push({ id: scene.def.id + ':' + v.id, choice: opt, votes: n, byCaptain: !!byCaptain, overruled: !!overruled, captain: charOf('captain'), at: new Date().toISOString() });
+    campChanged();
+    $('scene-vote').innerHTML = `<h3>${escapeHtml(v.q)}</h3><p class="decided">${byCaptain ? 'The Captain orders' : 'The crew decides'}: <b>${escapeHtml(label)}</b></p>${overruled ? '<p class="small">The Captain went against the crew.</p>' : ''}`;
+    sendScene();
+    setTimeout(() => { if (!scene) return; scene.phase = 'after'; scene.lines = (scene.def.after && scene.def.after[opt]) || []; scene.i = 0; if (scene.lines.length) showLine(); else endScene(); }, 3500);
+  }
+  function endScene() {
+    if (scene && scene.def.fate) camp.flags.keshFate = camp.flags.keshFate || scene.def.fate;
+    scene = null; Camp.save(camp); game.deb = 'done';
+    $('scene').classList.add('hidden'); $('restart').classList.remove('hidden');
+    broadcastAll({ t: 'scene', s: null });
+  }
+  function sendScene() {
+    if (!scene) return;
+    const l = scene.lines[scene.i], v = scene.def.vote, n = scene.phase === 'vote' ? tally() : null;
+    for (const c of clients.values()) {
+      if (!c.role) continue;
+      c.conn.send({ t: 'scene', s: {
+        phase: scene.phase, who: l && l.who, text: l && (scene.phase === 'lines' || scene.phase === 'after') ? l.text : '',
+        vote: v && (scene.phase === 'vote' || scene.phase === 'decided' || scene.phase === 'after') ? { q: v.q, opts: v.opts, tally: n, mine: scene.votes.get(c.clientId) || null, decided: scene.decided, ends: scene.phase === 'vote' ? Math.max(0, Math.round((scene.voteEnds - performance.now()) / 1000)) : 0 } : null,
+        captain: !!holders.captain } });
+    }
+  }
+  function sceneMsg(cl, m) {
+    if (!scene) return;
+    if (m.t === 'next' && cl.role === 'captain') return nextLine();
+    if (m.t === 'vote' && ROLES.includes(cl.role) && scene.phase === 'vote' && scene.def.vote.opts.some((o) => o.id === m.opt)) {
+      scene.votes.set(cl.clientId, m.opt); renderVote(); sendScene(); return;
+    }
+    if (m.t === 'decide' && cl.role === 'captain' && scene.phase === 'vote' && scene.def.vote.opts.some((o) => o.id === m.opt)) decide(m.opt, true);
+  }
+  $('scene').addEventListener('click', () => nextLine());
+  window.addEventListener('keydown', (e) => { if (scene && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); nextLine(); } });
+  setInterval(() => {
+    if (!scene) return;
+    if (scene.phase === 'lines' || scene.phase === 'after') {
+      // Lines move on by themselves once read (unless a Captain is pacing them from their phone).
+      const read = sceneHail.readFor();
+      if (read > (holders.captain ? 15000 : Math.max(2600, sceneHail.length * 45))) nextLine();
+    } else if (scene.phase === 'vote') {
+      renderVote();
+      const n = tally(), cast = Object.values(n).reduce((a, b) => a + b, 0), all = voters().length;
+      const timeUp = performance.now() > scene.voteEnds;
+      if (!holders.captain && (timeUp || (all && cast >= all))) {
+        const top = Math.max(...Object.values(n)), leaders = Object.keys(n).filter((k) => n[k] === top);
+        decide(top > 0 && leaders.length === 1 ? leaders[0] : scene.def.vote.fallback, false);
+      }
+    }
+  }, 250);
+
   function frame() {
     const { ctx, W, H } = fitCanvas(canvas);
     const v = snapshot(game);
@@ -353,7 +469,7 @@ export function startHost(app) {
     if (m) { $('obj-title').textContent = `Mission 1: ${m.title}`; $('obj-text').textContent = m.objective; }
     $('flash').classList.toggle('hidden', !(m && m.flash) || !!game.over); if (m && m.flash) $('flash').textContent = m.flash;
     $('tv-comms').classList.toggle('hidden', !v.comms);
-    if (v.comms) { $('tvc-from').textContent = `Incoming hail: ${v.comms.from}`; $('tvc-text').textContent = v.comms.text; }
+    if (v.comms) { tvHail.say(v.comms.who || v.comms.from, v.comms.text, { title: v.comms.who ? null : 'Incoming hail' }); tvHail.extra.textContent = 'Science/Ops: answer the hail'; }
     if (game.over && $('over').classList.contains('hidden')) {
       const won = game.over.result === 'won', st = game.stats;
       $('over').classList.remove('hidden'); $('over').classList.toggle('won', won);
@@ -367,6 +483,11 @@ export function startHost(app) {
       rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
       showLineup(won);
+      // Debrief: hails, and sometimes a crew vote. It starts by itself after a moment on the lineup.
+      const deb = debriefFor(game);
+      $('debrief-btn').classList.toggle('hidden', !deb); $('restart').classList.toggle('hidden', !!deb);
+      if (!deb) game.deb = 'done';
+      if (deb) { pendingScene = deb; clearTimeout(sceneTimer); sceneTimer = setTimeout(() => startScene(), 9000); }
       // Service record: every finished mission goes into the campaign (free play doesn't count).
       if (game.mode !== 'free' && !game.recorded) {
         game.recorded = true;

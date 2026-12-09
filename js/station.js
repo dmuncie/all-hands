@@ -2,17 +2,22 @@
 import { joinRoom, transportName } from './net.js';
 import { torpEta } from './sim.js';
 import { fitCanvas, drawTactical, blend } from './draw.js';
+import { CAST, portrait } from './cast.js';
 
 export const ROLE_INFO = {
   helm: { name: 'Helm', blurb: 'Steer, dodge, jump', color: 'var(--helm)' },
   tactical: { name: 'Tactical', blurb: 'Lock, fire, shields', color: 'var(--tactical)' },
   engineering: { name: 'Engineering', blurb: 'Power, heat, repairs', color: 'var(--engineering)' },
   science: { name: 'Science/Ops', blurb: 'Scan, warn, plot jumps', color: 'var(--science)' },
+  captain: { name: 'Captain', blurb: 'Give orders, make the calls', color: 'var(--captain)' },
 };
 const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
 const WRENCH = '<svg class="wr" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.7 19.3l-7.4-7.4a6 6 0 0 0-7.6-7.6l3.6 3.6-2.8 2.8-3.6-3.6a6 6 0 0 0 7.6 7.6l7.4 7.4a1 1 0 0 0 1.4 0l1.4-1.4a1 1 0 0 0 0-1.4z"/></svg>';
 
 const HOWTO = {
+  captain: ['You give the orders. You see what the main screen shows, and nothing more: ask your crew for the details.',
+    'When a hail comes in, Science answers it, but you decide what they say.',
+    'Between missions, the crew votes on big decisions. Their votes show up on your phone, and you make the final call. You can go against them.'],
   helm: ['You fly the ship. Hold Port or Starboard to turn, slide the throttle for speed.',
     'You only see blips and debris, and you can\'t see torpedoes at all. Science counts them in: "3, 2, 1". Hit Evade on "1". Too early and it wears off before the hit. If Science is a bot, the countdown shows on your screen, and after each torpedo you see DODGED or HIT.',
     'Jumping needs coordinates from Science and Engines at 3+ from Engineering. To dock: get close, speed under 5, shields down.'],
@@ -104,6 +109,30 @@ export function startStation(app, code, role, onExit) {
     } else if (coverKind === 'char') pickCharacter();
   }
 
+  // ---- Debrief on the phones: who's talking, then the vote. The Captain paces the hails and makes the call.
+  function sceneCover(sc) {
+    if (!sc) { if (coverKind === 'scene') coverKind = null; return; }
+    const c = sc.who && CAST[sc.who];
+    const head = c && sc.text ? `<div class="sc-who"><img src="${portrait(sc.who)}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.title)}</span></div></div><p class="sc-line">${esc(sc.text)}</p>` : '';
+    let body = '';
+    const v = sc.vote;
+    if (v && !v.decided) {
+      const n = v.tally || {};
+      body = `<h2>${esc(v.q)}</h2>` + (role === 'captain'
+        ? `<p class="small">The crew's votes so far. Your call is final.</p><div class="vbtns">${v.opts.map((o) => `<button class="secondary" data-decide="${esc(o.id)}"><span>${esc(o.label)}</span><b>${n[o.id] || 0}</b></button>`).join('')}</div>`
+        : `<div class="vbtns">${v.opts.map((o) => `<button class="${v.mine === o.id ? 'primary' : 'secondary'}" data-vote="${esc(o.id)}"><span>${esc(o.label)}</span><b>${n[o.id] || 0}</b></button>`).join('')}</div>
+           <p class="small">${v.mine ? 'Vote cast. You can still change it. ' : ''}${sc.captain ? 'The Captain makes the final call.' : `Majority decides in ${v.ends}s.`}</p>`);
+    } else if (v && v.decided && !sc.text) {
+      body = `<h2>${esc(v.q)}</h2><p class="decided">Decision: <b>${esc((v.opts.find((o) => o.id === v.decided) || {}).label || '')}</b></p>`;
+    } else body = `${head}<p class="small">Debrief on the main screen.</p>`;
+    const next = role === 'captain' && sc.text ? '<button class="primary" id="sc-next">Next ▶</button>' : '';
+    cover(`<div class="scene-ph">${v && !v.decided ? '' : ''}${body}</div>`, next, 'scene');
+    const cv = $('cover');
+    for (const b of cv.querySelectorAll('[data-vote]')) b.onclick = () => link && link.send({ t: 'vote', opt: b.dataset.vote });
+    for (const b of cv.querySelectorAll('[data-decide]')) b.onclick = () => link && link.send({ t: 'decide', opt: b.dataset.decide });
+    const nx = cv.querySelector('#sc-next'); if (nx) nx.onclick = () => link && link.send({ t: 'next' });
+  }
+
   // ---- after-mission feedback: shown once per game on each phone, never closed by the game itself
   const fbDone = new Set();
   let lastRun = false, hum = 0;
@@ -173,6 +202,7 @@ export function startStation(app, code, role, onExit) {
           return;
         }
         if (m.t === 'camp') { onCamp(m.camp, false); return; }
+        if (m.t === 'scene') { sceneCover(m.s); return; }
         if (m.t === 'charok') {
           me = { id: m.id, name: m.name }; setWho();
           try { localStorage.setItem(charKey(), m.id); } catch (e) {}
@@ -189,9 +219,11 @@ export function startStation(app, code, role, onExit) {
         if (m.t === 's') {
           prev = cur; cur = m.s; recvAt = performance.now(); lastRun = !!m.run; hum = m.hum || hum;
           if (coverKind === 'feedback') { /* let them finish: the form only closes on Send or Skip */ }
+          else if (coverKind === 'scene') { /* the debrief owns the screen until it ends */ }
+          else if (cur.over && cur.deb && cur.deb !== 'done') { if (coverKind !== 'debwait') cover('<h2>Mission complete</h2><p>Debrief coming up on the main screen.</p>', '', 'debwait'); }
           else if (cur.over && canSend && !fbDone.has(cur.gid)) showFeedback(cur);
           else if (cur.over && coverKind !== 'over') cover(`<h2>${cur.over.result === 'won' ? 'Mission complete' : 'Ship destroyed'}</h2><p>Check the main screen for your crew's stats.</p>`, '', 'over');
-          else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost')) cover(null);
+          else if (!cur.over && m.run && (coverKind === 'wait' || coverKind === 'over' || coverKind === 'lost' || coverKind === 'debwait')) cover(null);
           else if (!m.run && !coverKind) waiting();
           $('obj').textContent = !m.run ? 'Waiting for the host to launch' : cur.mission ? cur.mission.objective : 'Free play: one Ironwake ship at a time, forever. Practice the basics.';
           if (ui) ui.update(cur);
@@ -553,6 +585,26 @@ const BUILD = {
         $('plotted').textContent = p.ready ? 'Coordinates plotted. Tell Helm.' : (p.why || '');
       },
       draw(v) { const { ctx, W, H } = fitCanvas(cv, 1.5); drawTactical(ctx, W, H, v, { lite: true, compact: true, scale: (Math.min(W, H) / 2) / 720, labels: true, grid: true, ranges: [{ r: v.sci.range, color: 'rgba(178,141,255,0.5)', label: 'sensor range' }], edge: true }); },
+    };
+  },
+  // The Captain sees what the main screen shows: the objective, hails and the log. No numbers: ask the crew.
+  captain(body) {
+    body.innerHTML = `
+      <div class="panel col cap-hail hidden" id="cap-hail"><div class="sc-who"><img id="cap-pic" alt=""><div><b id="cap-name"></b><span id="cap-title"></span></div></div><p class="sc-line" id="cap-text"></p><p class="small">Tell Science how to answer.</p></div>
+      <div class="panel col grow"><h3 style="margin:0 0 6px">Ship's log</h3><div class="cap-log" id="cap-log"></div></div>`;
+    const $ = (id) => body.querySelector('#' + id);
+    let key = '';
+    return {
+      update(s) {
+        const c = s.comms, k = c ? c.id + c.text : '';
+        if (k !== key) {
+          key = k; $('cap-hail').classList.toggle('hidden', !c);
+          if (c) { const who = c.who && CAST[c.who]; $('cap-pic').hidden = !who; if (who) $('cap-pic').src = portrait(c.who);
+            $('cap-name').textContent = who ? who.name : c.from; $('cap-title').textContent = who ? who.title : 'Incoming hail'; $('cap-text').textContent = c.text; }
+        }
+        $('cap-log').innerHTML = s.log.slice(-8).reverse().map((l) => `<div>${esc(l.text)}</div>`).join('');
+      },
+      draw() {},
     };
   },
 };

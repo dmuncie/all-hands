@@ -411,6 +411,7 @@ export function step(s, dt) {
       if (dist(ship, e) > 1800) { e.dead = true; e.respawnAt = Infinity; addLog(s, `${e.name} has left sensor range`); }
       continue;
     }
+    if (e.held) { if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt); continue; } // surrendered: powered down, holding position
     if (T.speed > 0) {
       e.orbitAng += e.orbitDir * T.orbitW * dt;
       const gx = ship.x + Math.cos(e.orbitAng) * T.orbitR, gy = ship.y + Math.sin(e.orbitAng) * T.orbitR;
@@ -490,7 +491,7 @@ export function snapshot(s) {
   const ship = s.ship, m = s.mission;
   const plotHidden = eff(s, 'sensors') < 2 || s.t < s.sci.scrambleUntil;
   return {
-    t: r1(s.t), mode: s.mode, over: s.over, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s), botSci: !!s.botSci },
+    t: r1(s.t), mode: s.mode, over: s.over, deb: s.deb || null, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s), botSci: !!s.botSci },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
     power: s.power,

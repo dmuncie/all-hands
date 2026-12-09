@@ -17,7 +17,7 @@ export function missionStart(s) {
   setBeat(s, 'brief', 'Science: plot the jump to Kessa Relay. Engineering: Engines 3+. Helm: jump.');
   flash(s, 'MISSION 1: SILENT RELAY', 5);
   s.comms = {
-    id: 'brief', from: 'Fleet Command',
+    id: 'brief', from: 'Fleet Command', who: 'vasko',
     text: 'Kessa Relay went silent 40 minutes ago. Its last message mentioned Ironwake raiders. Find out what happened and bring back any survivors.',
     options: [{ id: 'ack', label: 'Acknowledged. On our way' }],
   };
@@ -31,9 +31,10 @@ export function missionOnComms(s, c, choice) {
     const e = s.enemies.find((x) => x.id === c.enemy && !x.dead);
     if (choice === 'accept') {
       s.stats.surrendered = true; m.warned = true;
-      if (e) { e.fleeing = true; e.passive = true; }
-      addLog(s, "Ironwake captain: \"Our Dreadnought is on its way. When it shows up, run.\"");
-      outcome(s, c.from, 'Surrender ACCEPTED. They are leaving, and they warned us: their Dreadnought is on its way. When it shows up, run.');
+      if (e) { e.held = true; e.passive = true; e.v = 0; }
+      addLog(s, 'Captain Kesh is aboard as our prisoner. Her cruiser has powered down');
+      addLog(s, "Kesh: \"Our Dreadnought is on its way. When it shows up, run.\"");
+      outcome(s, c.from, 'Surrender ACCEPTED. Their cruiser powered down and Captain Kesh is aboard as our prisoner. She warned us: their Dreadnought is on its way. When it shows up, run.');
       flash(s, 'SURRENDER ACCEPTED');
     } else {
       s.stats.surrendered = false;
@@ -50,7 +51,7 @@ export function missionOnJump(s) {
   const m = s.mission;
   if (m.beat === 'brief') return arrive(s);
   if (m.beat === 'escape') {
-    s.over = { result: 'won', at: s.t };
+    s.over = { result: 'won', at: s.t }; s.deb = 'pending'; // the host plays the debrief next
     addLog(s, `Jump complete. ${s.stats.survivors} survivors safe.`);
     flash(s, 'MISSION COMPLETE', 10);
   }
@@ -90,7 +91,7 @@ export function missionStep(s, dt) {
   if (m.flash && s.t > m.flashUntil) m.flash = null;
   const byId = (id) => s.enemies.find((e) => e.id === id);
   const ambushers = (m.ambushers || []).map(byId).filter(Boolean);
-  const active = ambushers.filter((e) => !e.dead && !e.fleeing);
+  const active = ambushers.filter((e) => !e.dead && !e.fleeing && !e.held);
 
   switch (m.beat) {
     case 'arrive': {
@@ -115,8 +116,8 @@ export function missionStep(s, dt) {
           const stood = s.torps.filter((p) => p.owner === 'ship' && p.target === hurt.id);
           for (const p of stood) p.life = 0;
           if (stood.length) addLog(s, `${stood.length} torpedo${stood.length > 1 ? 'es' : ''} stood down: target is surrendering`);
-          s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, text: "We yield! Let us go and I'll tell you what's coming for you.",
-            options: [{ id: 'accept', label: 'Accept: let them go' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
+          s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, who: 'kesh', text: "We yield! We'll power down and I'll come aboard. And I'll tell you what's coming for you.",
+            options: [{ id: 'accept', label: 'Accept: they stand down' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
           setBeat(s, 'surrender', 'The Ironwake cruiser is surrendering. Captain decides. Science answers the hail.');
           flash(s, 'INCOMING HAIL');
           addLog(s, `${hurt.name} is hailing us. They want to surrender`);

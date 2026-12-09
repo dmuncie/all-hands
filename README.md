@@ -75,6 +75,7 @@ Open `http://localhost:8765/?net=local&host=1` in one tab, then `http://localhos
 The main screen's 3D models, lightly packed for the web:
 
 - Ships (Accord hero cruiser, Ironwake cruiser, frigate and dreadnought): Hard Burn Games originals, designed with Gemini and modeled with Meshy
+- Character portraits (hails): Hard Burn Games originals, made with Gemini
 - Kessa Relay (Accord Hub station), the Ironwake sentry and asteroids: Hard Burn Games originals
 - 3D rendering: [three.js](https://threejs.org) (MIT license, in `vendor/three`). Draco mesh decoder by Google (Apache 2.0, in `vendor/draco`)
 

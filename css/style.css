@@ -4,7 +4,7 @@
   --ink: #e6edf7; --mute: #8797ad; --dim: #4a5a72;
   --good: #3ddc97; --warn: #ffb347; --bad: #ff5a5f;
   --accent: #5cc8ff;
-  --helm: #5cc8ff; --tactical: #ff6b6b; --engineering: #ffb347; --science: #b28dff; --captain: #e6edf7;
+  --helm: #5cc8ff; --tactical: #ff6b6b; --engineering: #ffb347; --science: #b28dff; --captain: #f0c75e;
   font-family: 'Chakra Petch', system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -361,3 +361,52 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .camp input:focus, .cover-card input#char-name:focus { outline: none; border-color: var(--accent, #5cc8ff); }
 .vframe { border-width: 14px; box-shadow: inset 0 0 0 2px rgba(150, 180, 220, .38), inset 0 0 30px rgba(0, 0, 0, .9), inset 0 0 110px rgba(0, 0, 0, .35); }
 .vframe i { border-color: rgba(92, 200, 255, .55); }
+
+/* ---- Hails (hail.js): portrait with the old comm-screen look, name, title and the line typing out */
+.hail { display: flex; gap: 18px; align-items: stretch; text-align: left; }
+.hail-pic { position: relative; flex: none; width: 210px; aspect-ratio: 480 / 632; border-radius: 8px; overflow: hidden; background: #05070b;
+  border: 2px solid rgba(150, 180, 220, .35); box-shadow: 0 0 24px rgba(92, 200, 255, .15); }
+.hail[data-side=ironwake] .hail-pic { border-color: rgba(255, 138, 61, .5); box-shadow: 0 0 24px rgba(255, 120, 50, .18); }
+.hail[data-side=fringe] .hail-pic { border-color: rgba(140, 190, 110, .5); }
+.hail-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.hail-pic img[data-f=neutral] { opacity: 1; }
+.hail-scan { position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .5));
+  animation: hailflick 4s steps(1) infinite; }
+@keyframes hailflick { 0%, 96% { opacity: 1; } 97% { opacity: .6; } 98% { opacity: 1; } }
+.hail.no-pic .hail-pic { display: none; }
+.hail-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.hail-name { font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+.hail-title { font-size: 14px; color: var(--mute); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+.hail[data-side=ironwake] .hail-title { color: #ff9a5c; } .hail[data-side=accord] .hail-title { color: #7fcfff; }
+.hail-text { margin: 0; font-size: 22px; line-height: 1.38; min-height: 3.2em; }
+.hail-extra { margin-top: auto; padding-top: 8px; font-size: 14px; color: var(--mute); }
+.hail.compact { gap: 12px; } .hail.compact .hail-pic { width: 96px; }
+.hail.compact .hail-name { font-size: 17px; } .hail.compact .hail-title { font-size: 12px; margin-bottom: 4px; } .hail.compact .hail-text { font-size: 17px; min-height: 0; }
+.tv-comms { width: min(640px, 46%); padding: 12px 14px; }
+
+/* ---- Debrief scene on the main screen */
+.scene { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(3, 6, 12, .82); cursor: pointer; }
+.scene-card { width: min(980px, 90vw); background: rgba(12, 17, 27, .96); border: 1px solid var(--line); border-radius: 16px; padding: 26px 28px 18px; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+.scene .hail-pic { width: 260px; } .scene .hail-text { font-size: 26px; } .scene .hail-name { font-size: 28px; }
+.scene-vote { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.scene-vote h3 { margin: 0 0 10px; font-size: 24px; }
+.vopt { position: relative; display: flex; justify-content: space-between; padding: 12px 16px; margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; font-size: 20px; overflow: hidden; }
+.vopt i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(92, 200, 255, .16); transition: width .3s; }
+.vopt span, .vopt b { position: relative; }
+.decided { font-size: 24px; margin: 6px 0; } .decided b { color: var(--captain); }
+.scene-hint { margin-top: 10px; text-align: right; }
+.slot.captain { border-style: dashed; } .slot.captain.on { border-style: solid; border-color: var(--captain); }
+
+/* ---- Debrief and Captain on the phones */
+.sc-who { display: flex; gap: 12px; align-items: center; text-align: left; margin-bottom: 8px; }
+.sc-who img { width: 64px; height: 84px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; }
+.sc-who b { display: block; font-size: 17px; } .sc-who span { font-size: 12.5px; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.sc-line { text-align: left; font-size: 16px; line-height: 1.4; margin: 0 0 8px; }
+.vbtns { display: grid; gap: 10px; margin: 10px 0; }
+.vbtns button { margin: 0; display: flex; justify-content: space-between; align-items: center; text-align: left; gap: 10px; }
+.cap-hail { margin-bottom: 10px; border-color: var(--science); }
+.cap-log { font-size: 14px; line-height: 1.5; color: var(--ink); overflow: auto; }
+.cap-log div { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.cap-log div:first-child { color: var(--captain); }
+.tv-comms { bottom: 168px; }
