@@ -59,15 +59,12 @@ export function drawEnemy(ctx, x, y, h, type, size, o = {}) {
   const t = o.t || 0, passive = o.passive;
   ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(size / 2, size / 2); ctx.lineWidth = 1.5 / size;
   if (type === 'platform') {
-    // Sentry: the body holds still and the launcher head turns to aim.
-    ctx.rotate(-h);
-    ctx.fillStyle = '#3d4048'; ctx.fill(SH.sentry.hull); ctx.strokeStyle = '#e6b422'; ctx.stroke(SH.sentry.hull);
-    ctx.rotate(h);
-    ctx.fillStyle = '#6b6f78'; ctx.fill(SH.sentry.top);
-    ctx.strokeStyle = '#8a8f99'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0.5, 0); ctx.stroke(); // launcher facing
+    // Sentry: a turret ball between two launcher pods; the whole thing turns to aim.
+    ctx.fillStyle = passive ? '#6b778a' : '#5a3128'; ctx.fill(SH.sentry.hull); ctx.strokeStyle = '#e6b422'; ctx.stroke(SH.sentry.hull);
+    ctx.fillStyle = passive ? '#9aa6b8' : '#a0533c'; ctx.fill(SH.sentry.top);
     const on = Math.sin(t * 6) > 0 && !passive;
     if (!o.lite && on) { ctx.shadowColor = '#ff3b3b'; ctx.shadowBlur = 18; }
-    ctx.fillStyle = on ? '#ff3b3b' : '#5a1a1a'; ctx.beginPath(); ctx.arc(0.12, 0, 0.09, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = on ? '#ff3b3b' : '#5a1a1a'; ctx.beginPath(); ctx.arc(0, 0, 0.12, 0, Math.PI * 2); ctx.fill();
     ctx.restore(); return;
   }
   const key = type === 'cruiser' ? 'dreadnought' : SH[type] ? type : 'frigate';
@@ -99,11 +96,11 @@ export function drawFriendly(ctx, x, y, h, type, size, o = {}) {
 }
 
 // ------------------------------------------------------------------- relay
-// Accord Hub station: three docking piers and solar wings around a domed core.
+// Accord relay: a ring on four spokes around a central hub (evenodd keeps the gaps in the ring open).
 export function drawRelay(ctx, x, y, r, o = {}) {
   const t = o.t || 0, k = r * 1.7;
   ctx.save(); ctx.translate(x, y); ctx.rotate(-Math.PI / 2); ctx.scale(k, k); ctx.lineWidth = 1.5 / k;
-  ctx.fillStyle = '#8a97a8'; ctx.fill(SH.relay.hull);
+  ctx.fillStyle = '#8a97a8'; ctx.fill(SH.relay.hull, 'evenodd');
   ctx.fillStyle = '#dfe8f2'; ctx.fill(SH.relay.top);
   ctx.restore();
   // status light on the core: green when docking is open

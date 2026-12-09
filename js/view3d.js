@@ -206,7 +206,8 @@ export async function createView3D(canvas, base = 'models/') {
       u.bank = (u.bank || 0) + (Math.max(-0.6, Math.min(0.6, rate * 0.35)) - (u.bank || 0)) * (1 - Math.exp(-6 * dt));
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
       g.position.set(e.x, forward ? Math.sin(t * 0.7 + (hash(e.id) % 628) / 100) * 4  /* ids are text like "E2": hash them, never add them to a number */ : 0, e.y); g.scale.setScalar(s);
-      if (e.type === 'platform') { g.rotation.y = 0; g.userData.head.rotation.y = yawOf(e.h) + Math.PI; }
+      if (e.type === 'platform') { // turn the launcher head if the model has one, otherwise the whole turret
+        if (g.userData.head) { g.rotation.y = 0; g.userData.head.rotation.y = yawOf(e.h) + Math.PI; } else g.rotation.y = yawOf(e.h) + Math.PI; }
       else {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
         for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);
