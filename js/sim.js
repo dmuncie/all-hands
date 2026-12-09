@@ -84,7 +84,7 @@ export function spawnFriendly(s, type, opts = {}) {
   const T = FTYPES[type];
   const f = { id: 'F' + nextId++, type, name: opts.name || T.name, x: opts.x || 0, y: opts.y || 0, h: opts.h || 0, v: 0,
     speed: opts.speed || T.speed, route: opts.route ? opts.route.map((p) => ({ ...p })) : [], side: opts.side || 'accord',
-    shield: T.shield, hull: T.hull, maxShield: T.shield, maxHull: T.hull, lastHit: -99, dead: false,
+    shield: opts.shield || T.shield, hull: opts.hull || T.hull, maxShield: opts.shield || T.shield, maxHull: opts.hull || T.hull, lastHit: -99, dead: false,
     cargo: opts.cargo || null, armed: !!opts.armed, dmg: opts.dmg, rate: opts.rate, scanned: false, scanProg: 0, tint: opts.tint || null, hidden: !!opts.hidden };
   s.friendlies.push(f);
   return f;

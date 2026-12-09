@@ -383,6 +383,7 @@ export function startHost(app) {
   }
   function endScene() {
     if (scene && scene.def.fate) camp.flags.keshFate = scene.def.fate;
+    if (scene && scene.def.flags) Object.assign(camp.flags, scene.def.flags); // choices made during the mission
     scene = null; Camp.save(camp); game.deb = 'done';
     $('scene').classList.add('hidden'); $('restart').classList.remove('hidden');
     broadcastAll({ t: 'scene', s: null });

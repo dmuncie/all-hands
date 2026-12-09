@@ -152,6 +152,13 @@ const BOTS = {
       const goal = mem.onTarget ? { x: ship.x + Math.cos(ship.h) * 400, y: ship.y + Math.sin(ship.h) * 400 } : target;
       return fly(s, set, mem, goal, d > 420 ? 0.6 : 0.25);
     }
+    // Escort missions: keep station off the flank of the ship we're protecting (beside it, not on top of it).
+    const esc = s.mission && s.mission.escortId && s.friendlies.find((f) => f.id === s.mission.escortId && !f.dead);
+    if (esc) {
+      const side = esc.h + Math.PI / 2, spot = { x: esc.x + Math.cos(side) * 150 + Math.cos(esc.h) * 60, y: esc.y + Math.sin(side) * 150 + Math.sin(esc.h) * 60 }, d = dist(ship, spot);
+      if (d > 60) return fly(s, set, mem, spot, Math.max(0.12, Math.min(0.5, d / 500)));
+      set(s, 'helm', 'turn', 0); set(s, 'helm', 'throttle', 0.12); return;
+    }
     if (s.relay && (b === 'arrive' || DOCK_BEATS.includes(b))) {
       const d = dist(ship, s.relay) - s.relay.r;
       if (DOCK_BEATS.includes(b)) {
