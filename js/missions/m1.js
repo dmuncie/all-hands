@@ -3,7 +3,7 @@
 import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, lurk, wake, byId, fighting, dockTransfer,
   allowJump, win, spawnEnemy, addLog, startFire, dist, rand } from './kit.js';
 
-const RELAY = { x: 0, y: -1500 };
+const RELAY = { x: 0, y: -2100 }; // 800 past the far edge of the asteroid field: open space to approach and fight
 
 export default {
   id: 'mission1', num: 1, title: 'Silent Relay',
@@ -139,10 +139,10 @@ export default {
       after: {
         handover: [
           { who: 'vasko', text: 'The right call, Captain. Bring her to Bastion. Your orders will follow.' },
-          { who: 'kesh', text: 'Remember this day when they come for your world.' }],
+          { who: 'kesh', text: 'Then I will find out how the Accord treats an enemy who surrenders. Watch closely, Captain.' }],
         release: [
           { who: 'kesh', text: "A shuttle and a head start. I won't forget this, Captain. Neither will the Ironwake." },
-          { who: 'vasko', text: 'Her shuttle broke loose on the way to Bastion? An Ironwake captain, gone, on your watch. I want a full report, Captain. Commander Ven will be reading it.' }],
+          { who: 'vasko', text: 'Escaped? An Ironwake captain walked out of your brig and flew off in one of your shuttles? I want a full report, Captain. Commander Ven will be reading it.' }],
       },
     };
   },
@@ -163,11 +163,12 @@ function arrive(s) {
   s.comms = null;
   station(s, { ...RELAY, name: 'Kessa Relay', lifeSigns: 12 });
   // A debris field between the arrival point and the relay, with gaps wide enough to fly through.
-  debrisField(s, { count: 26, x: [-650, 650], y: [-1300, -320], clear: [{ x: 0, y: 0, r: 300 }, { ...RELAY, r: 260 }] });
+  // The field is wide, so going around it is the long way.
+  debrisField(s, { count: 50, x: [-1300, 1300], y: [-1300, -320], clear: [{ x: 0, y: 0, r: 300 }, { ...RELAY, r: 260 }] });
   // Ambushers wait past the debris, so the fight starts in open space once Helm clears the rocks.
   // A cloaked sentry waits behind the relay and only shows itself once we dock.
-  m.ambushers = lurk(s, [{ type: 'frigate', x: -460, y: -1680 }, { type: 'destroyer', x: 320, y: -1920 }, { type: 'frigate', x: 520, y: -1520 }]);
-  m.platform = spawnEnemy(s, 'platform', { x: 300, y: -1720, dormant: true, cloaked: true }).id;
+  m.ambushers = lurk(s, [{ type: 'frigate', x: -520, y: -1880 }, { type: 'destroyer', x: 300, y: -2380 }, { type: 'frigate', x: 560, y: -1820 }]);
+  m.platform = spawnEnemy(s, 'platform', { x: 320, y: -2000, dormant: true, cloaked: true }).id;
   m.jumpAllowed = false;
   setBeat(s, 'arrive', 'Reach Kessa Relay through the debris. Science: scan the relay for survivors.');
   flash(s, 'ARRIVED: KESSA RELAY');

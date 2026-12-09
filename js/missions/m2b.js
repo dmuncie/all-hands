@@ -1,5 +1,5 @@
 // Mission 2b: "Inspection" (the crew let Kesh go). brief -> arrive -> boarding -> search -> choice -> fight -> won
-// Commander Ven comes aboard to check the story that Kesh's shuttle "broke loose". Science scans debris signals while
+// Commander Ven comes aboard to check the story that Kesh escaped. Science scans debris signals while
 // she watches. Kesh privately tells Science where her shuttle is. A freighter turns up: report it or cover for it.
 //   report: Varrek's frigates jump in to cover the freighter's escape and come for us.
 //   cover:  the freighter slips away, then Varrek's frigates go for Ven's corvette anyway. Protect it.
@@ -13,7 +13,7 @@ const SITES = [
   { x: -380, y: -700, name: 'Debris signal A', found: 'Rock and ice. Nothing made by anyone.', ven: 'Keep going.' },
   { x: 420, y: -880, name: 'Debris signal B', found: 'Relay hull plating, burned in the ambush.', ven: 'From the relay. Expected.' },
   { x: -720, y: -1150, name: 'Debris signal C', found: "A hull panel from Kesh's cruiser.", ven: "Her cruiser was hit here. Her shuttle wasn't." },
-  { x: 780, y: -1350, name: 'Debris signal D', found: 'A shuttle engine trail, heading east out of the field in a straight line.', ven: "A shuttle that broke loose doesn't fly a straight line, Captain.", key: true },
+  { x: 780, y: -1350, name: 'Debris signal D', found: 'A shuttle drive trail: a slow, steady burn out of the field. No sign anyone chased it.', ven: 'An escaping prisoner runs at full burn, Captain. This shuttle took its time, and nobody chased it.', key: true },
   { x: 80, y: -1680, name: 'Debris signal E', found: 'Torpedo casings from the Dreadnought.', ven: 'The Dreadnought fired a lot of torpedoes for a fight you walked away from.' },
 ];
 
@@ -25,7 +25,7 @@ export default {
     setBeat(s, 'brief', 'Science: plot the jump to Kessa. Engineering: Engines 3+. Helm: jump.');
     flash(s, 'MISSION 2: INSPECTION', 5);
     hail(s, { id: 'brief', from: 'Fleet Command', who: 'vasko',
-      text: "Commander Ven is reviewing your report on Captain Kesh's escape. She wants to search the Kessa debris field for the shuttle that broke loose. Meet her corvette there and give her whatever she asks for.",
+      text: "Commander Ven is reviewing your report on Captain Kesh's escape. She wants to search the Kessa debris field for any trace of the shuttle Kesh escaped in. Meet her corvette there and give her whatever she asks for.",
       options: [{ id: 'ack', label: 'Understood. Jumping to Kessa' }] });
   },
 
@@ -37,7 +37,7 @@ export default {
     const cover = choice === 'cover' && !c.timedOut;
     m.choice = cover ? 'cover' : 'report';
     if (cover) {
-      outcome(s, c.from, 'Ven: "A fringe hauler. Log it and move on." The freighter is slipping away east.');
+      outcome(s, c.from, 'Ven: "A fringe hauler. Log it and move on." The freighter is slipping away.');
       addLog(s, 'Ven: "Log it as a fringe hauler, then."');
       const h = liveFriendly(s, m.hauler); if (h) h.route = [{ x: HAULER_AT.x + 1600, y: HAULER_AT.y - 300 }];
       m.raidAt = s.t + 15;
@@ -68,7 +68,7 @@ export default {
         if (done.length >= 2 && !m.whispered) {
           m.whispered = true;
           whisper(s, 'science', 'Kesh',
-            "It's Kesh. That engine trail leads to a freighter hiding at the east edge of the field. Ironwake families leaving the war, with my shuttle docked on its hull. If Ven finds it, the Accord will burn it. Please keep her looking west.");
+            "It's Kesh. That drive trail leads to a freighter running dark at the far edge of the field. Ironwake families leaving the war, with my shuttle docked to its hull. If Ven finds it, the Accord will destroy it. Steer her search away from it, if you can.");
         }
         const keyFound = s.sites.some((x) => x.scanned && SITES[Number(x.id.slice(1)) - 1].key);
         if (keyFound || done.length >= 4 || s.t - m.beatAt > 150) reveal(s);
@@ -118,16 +118,16 @@ export default {
       id: 'm2b-debrief', flags: { inspection: cover ? 'cover' : 'report' },
       lines: cover ? [
         { who: 'ven', text: "Varrek's frigates came straight for my ship. Someone told them I was here. Not you, I think." },
-        { who: 'ven', text: 'Your report says the shuttle broke loose. I found an engine trail flying a straight line out of that field.' },
+        { who: 'ven', text: 'Your report says Kesh escaped. I found a shuttle that left at an easy burn, and no record that anyone chased it.' },
         { who: 'kesh', text: '(private channel) We got clear, Captain. The families are safe. I owe you twice now.' },
         { who: 'ven', text: 'I am going to ask you once, Captain. What happened to that shuttle?' },
       ] : [
-        { who: 'ven', text: 'You reported that freighter, Captain. Thank you. You also wrote that the shuttle broke loose. Both cannot be true.' },
+        { who: 'ven', text: 'You reported that freighter, Captain. Thank you. You also wrote that Kesh escaped. A prisoner does not escape to a freighter that was already waiting for her.' },
         { who: 'kesh', text: "(private channel) Varrek's frigates got the families out. No thanks to you, Captain." },
         { who: 'ven', text: 'I am going to ask you once. What happened to that shuttle?' },
       ],
       vote: { id: 'shuttleTruth', q: 'What do we tell Commander Ven?', fallback: 'deny',
-        opts: [{ id: 'confess', label: 'The truth: we let Kesh go' }, { id: 'deny', label: 'Stick to the story: it broke loose' }] },
+        opts: [{ id: 'confess', label: 'The truth: we let Kesh go' }, { id: 'deny', label: 'Stick to the story: she escaped' }] },
       after: {
         confess: [
           { who: 'ven', text: 'Thank you. I will write it as a judgment call made under fire. Command will not like it, and I will make sure they read it anyway.' },
@@ -186,9 +186,9 @@ function shuttleStep(s, dt) {
 function reveal(s) {
   const m = s.mission, h = liveFriendly(s, m.hauler);
   if (h) { h.hidden = false; h.scanned = false; h.route = [{ x: HAULER_AT.x + 200, y: HAULER_AT.y - 40 }]; }
-  addLog(s, 'Contact at the east edge of the field, running dark');
+  addLog(s, 'Contact at the far edge of the field, running dark');
   hail(s, { id: 'inspect', from: 'Commander Ven', who: 'ven', expires: 35,
-    text: 'There. A freighter at the east edge, running dark, with something docked on its hull. Your Science officer has the better sensors, Captain. What is it?',
+    text: 'There. A freighter at the far edge of the field, running dark, with something docked on its hull. Your Science officer has the better sensors, Captain. What is it?',
     options: [{ id: 'report', label: "Report it: Ironwake freighter, Kesh's shuttle aboard" }, { id: 'cover', label: 'Cover for it: a fringe hauler, nothing to see' }] });
   setBeat(s, 'choice', 'Ven wants to know what that freighter is. Captain decides. Science answers.');
   flash(s, 'CONTACT: DARK FREIGHTER');

@@ -546,7 +546,7 @@ const BUILD = {
           $('comms').classList.toggle('after', !!done);
           $('comms').classList.toggle('whisper', !!wh);
           $('c-from').textContent = c ? `Hail from ${c.from}` : wh ? `Private message: ${wh.from}` : done ? `Last hail: ${done.from}` : 'Comms';
-          $('c-msg').textContent = c ? c.text : wh ? `${wh.text}\n\nOnly your phone got this. It's your call who else hears it.` : done ? done.text : 'No hails';
+          $('c-msg').textContent = c ? c.text : wh ? `${wh.text}\n\nThis came to your station only. It's your call who else hears it.` : done ? done.text : 'No hails';
           $('c-opts').innerHTML = c ? c.options.map((o) => `<button class="btn role" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('') : '';
           if (c && navigator.vibrate) navigator.vibrate(150);
         }

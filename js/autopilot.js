@@ -59,6 +59,8 @@ export function createAutopilot() {
 
 // ------------------------------------------------------------- helpers
 const beat = (s) => (s.mission ? s.mission.beat : 'free');
+// Seconds to read a hail out loud or on the main screen: about 4 words a second, never under 5.
+const readTime = (text) => Math.max(5, String(text || '').split(/\s+/).length / 4);
 const DOCK_BEATS = ['rescue', 'dock']; // beats where the job is docking at the station
 const hostiles = (s) => s.enemies.filter((e) => !e.dead && !e.hidden && !e.dormant && !e.fleeing && !e.passive)
   .sort((a, b) => dist(s.ship, a) - dist(s.ship, b));
@@ -250,14 +252,15 @@ const BOTS = {
     // Hails: acknowledge orders; on a surrender, give the humans 12 seconds to decide, then accept.
     if (s.comms) {
       if (mem.commsSeen !== s.comms.id) { mem.commsSeen = s.comms.id; mem.commsAt = s.t; }
-      if (s.comms.id === 'brief') { if (s.t - mem.commsAt > 3) act(s, 'science', 'comms', 'ack'); }
+      const read = readTime(s.comms.text); // give the room time to read the whole hail before the bot answers
+      if (s.comms.id === 'brief') { if (s.t - mem.commsAt > read) act(s, 'science', 'comms', 'ack'); }
       else if (s.comms.id === 'surrender') {
-        say('tactical', 'surrender', 'Science (autopilot): they want to surrender. Accepting in 12 seconds unless someone objects');
-        if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', 'accept');
-      } else if (s.comms.options && s.comms.options.length === 1) { if (s.t - mem.commsAt > 3) act(s, 'science', 'comms', s.comms.options[0].id); }
+        say('tactical', 'surrender', `Science (autopilot): they want to surrender. Accepting in ${Math.round(Math.max(12, read + 6))} seconds unless someone objects`);
+        if (s.t - mem.commsAt > Math.max(12, read + 6)) act(s, 'science', 'comms', 'accept');
+      } else if (s.comms.options && s.comms.options.length === 1) { if (s.t - mem.commsAt > read) act(s, 'science', 'comms', s.comms.options[0].id); }
       else if (s.comms.options && s.comms.options.length) { // any other choice: give the humans 12 seconds, then take the first option
-        say('tactical', 'hail-' + s.comms.id, `Science (autopilot): ${s.comms.from} is hailing. Answering "${s.comms.options[0].label}" in 12 seconds unless someone objects`);
-        if (s.t - mem.commsAt > 12) act(s, 'science', 'comms', s.comms.options[0].id);
+        say('tactical', 'hail-' + s.comms.id, `Science (autopilot): ${s.comms.from} is hailing. Answering "${s.comms.options[0].label}" in ${Math.round(Math.max(12, read + 6))} seconds unless someone objects`);
+        if (s.t - mem.commsAt > Math.max(12, read + 6)) act(s, 'science', 'comms', s.comms.options[0].id);
       }
     }
     // Torpedo countdown for a human Helm runs every tick (see countdown), not at bot pace.
