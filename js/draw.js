@@ -1,6 +1,6 @@
 // Canvas drawing shared by the main screen and the phone screens.
 import { torpEta } from './sim.js';
-import { drawPlayer, drawEnemy, drawRelay, drawDebris, drawBoom, drawShieldHit } from './sprites.js';
+import { drawPlayer, drawEnemy, drawFriendly, drawRelay, drawDebris, drawBoom, drawShieldHit } from './sprites.js';
 
 const STARS = (() => {
   let seed = 7;
@@ -109,8 +109,28 @@ export function drawTactical(ctx, W, H, v, opt) {
     if (v.dock && v.dock.allowed) { ctx.strokeStyle = 'rgba(61,220,151,0.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(x, y, (v.relay.r + 55) * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
     label(v.relay.name + (v.relay.lifeSigns ? ` · ${v.relay.lifeSigns} aboard` : ''), x + r + 8, y - r - 4, '#cfe8ff');
   }
+  // friendly ships: drawn on every screen with their names (they aren't secret)
+  for (const fr of v.friendlies || []) {
+    if (fr.dead) continue;
+    const [x, y] = P(fr), size = { corvette: 30, gunboat: 38, freighter: 32 }[fr.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1);
+    if (opt.blipsOnly) { ctx.fillStyle = fr.side === 'fringe' ? '#e0c08a' : '#7fcfff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); }
+    else if (!D3) drawFriendly(ctx, x, y, fr.h, fr.type, size, { t: now, lite: LITE, side: fr.side, moving: fr.v > 2 });
+    if (opt.labels || opt.friendLabels) {
+      label(fr.name, x + size * 0.6 + 4, y - 8, fr.side === 'fringe' ? '#f0d2a0' : '#9fdcff');
+      if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`Hull ${Math.round((fr.hull / fr.maxHull) * 100)}%${fr.scanned && fr.cargo ? ' · scanned' : ''}`, x + size * 0.6 + 4, y + 8); }
+    }
+  }
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
+    if (e.type === 'pod') { // boarding shuttle: small, fast, red-orange; Tactical can lock and beam it
+      const h = e.h || 0;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(big ? 1.9 : 1.5, big ? 1.9 : 1.5);
+      ctx.fillStyle = 'rgba(255, 110, 70, .4)'; ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-16, 0); ctx.lineTo(-5, 3); ctx.fill();
+      ctx.fillStyle = '#ff7a4a'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 4.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      if (opt.labels && !opt.blipsOnly) label('Boarding shuttle', x + 12, y - 8, '#ffb08a');
+      continue;
+    }
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
     const size = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30 }[e.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1); // the traced hulls are slim, so phones draw them a bit larger; rings and labels match the 3D models
     if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
@@ -215,7 +235,7 @@ export function drawForward(ctx, W, H, v, t, part) {
     const r = Math.hypot(o.x - ship.x, o.y - ship.y);
     if (Math.abs(d) <= fov / 2 + 0.2 && r > 30) things.push({ o, kind, d, r });
   };
-  for (const e of v.enemies || []) add(e, 'enemy');
+  for (const e of v.enemies || []) if (e.type !== 'pod') add(e, 'enemy');
   for (const rock of v.debris || []) add(rock, 'rock');
   if (v.relay) add(v.relay, 'relay');
   things.sort((a, b) => b.r - a.r);
@@ -245,12 +265,13 @@ export function blend(prev, next, a) {
   const lerp = (x, y) => x + (y - x) * a;
   const lerpA = (x, y) => { let d = y - x; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return x + d * a; };
   const byId = (arr) => new Map((arr || []).map((o) => [o.id, o]));
-  const pe = byId(prev.enemies), pt = byId(prev.torps);
+  const pe = byId(prev.enemies), pt = byId(prev.torps), pf = byId(prev.friendlies || []);
   return {
     ...next,
     ship: { ...next.ship, x: lerp(prev.ship.x, next.ship.x), y: lerp(prev.ship.y, next.ship.y), h: lerpA(prev.ship.h, next.ship.h) },
     enemies: next.enemies.map((e) => { const p = pe.get(e.id); return p ? { ...e, x: lerp(p.x, e.x), y: lerp(p.y, e.y), h: lerpA(p.h, e.h) } : e; }),
     shuttle: next.shuttle && prev.shuttle ? { ...next.shuttle, x: lerp(prev.shuttle.x, next.shuttle.x), y: lerp(prev.shuttle.y, next.shuttle.y) } : next.shuttle,
+    friendlies: (next.friendlies || []).map((o) => { const p = pf.get(o.id); return p ? { ...o, x: lerp(p.x, o.x), y: lerp(p.y, o.y), h: lerpA(p.h, o.h) } : o; }),
     torps: next.torps.map((o) => { const p = pt.get(o.id); return p ? { ...o, x: lerp(p.x, o.x), y: lerp(p.y, o.y) } : o; }),
   };
 }

@@ -20,6 +20,15 @@ export const TYPES = {
   frigate: { name: 'Ironwake Frigate', shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35 },
   cruiser: { name: 'Ironwake Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
   platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
+  // Boarding shuttle: flies straight at its target and latches on. One beam or torpedo kills it.
+  pod: { name: 'Boarding shuttle', shield: 0, hull: 14, speed: 62, orbitR: 0, orbitW: 0, torp: [999, 999], torpDmg: 0, dodge: 0 },
+};
+
+// Friendly ships: Accord escorts and civilian ships. They fly routes or hold position; the player can't target them (yet).
+export const FTYPES = {
+  corvette: { name: 'Accord Corvette', shield: 120, hull: 140, speed: 85 },
+  gunboat: { name: 'Accord Gunboat', shield: 160, hull: 200, speed: 60 },
+  freighter: { name: 'Freighter', shield: 30, hull: 90, speed: 38 },
 };
 
 export function newGame(mode = 'free', { flags = {} } = {}) {
@@ -36,7 +45,7 @@ export function newGame(mode = 'free', { flags = {} } = {}) {
     hull: 100,
     tac: { lock: null, lockProg: 0, freq: 'A', beamCharge: 100, tubes: [{ state: 'loaded', prog: 1 }, { state: 'empty', prog: 0 }], torps: 7 },
     sci: { scan: null, screen: 'tactical', plot: newPlot(), scrambleUntil: 0 },
-    enemies: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
+    enemies: [], friendlies: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
     dock: { prog: 0, docked: false, transfer: 0 },
     comms: null, mission: null,
     log: [], events: [], crew: {},
@@ -68,6 +77,34 @@ export function spawnEnemy(s, type, opts = {}) {
   s.enemies.push(e);
   return e;
 }
+
+// A friendly ship. opts: x, y, h, name, route: [{ x, y }] (flown in order, then it holds), side ('accord' | 'fringe'),
+// cargo (what Science finds when it scans it), tint (hex paint over the model), hidden.
+export function spawnFriendly(s, type, opts = {}) {
+  const T = FTYPES[type];
+  const f = { id: 'F' + nextId++, type, name: opts.name || T.name, x: opts.x || 0, y: opts.y || 0, h: opts.h || 0, v: 0,
+    speed: opts.speed || T.speed, route: opts.route ? opts.route.map((p) => ({ ...p })) : [], side: opts.side || 'accord',
+    shield: T.shield, hull: T.hull, maxShield: T.shield, maxHull: T.hull, lastHit: -99, dead: false,
+    cargo: opts.cargo || null, scanned: false, scanProg: 0, tint: opts.tint || null, hidden: !!opts.hidden };
+  s.friendlies.push(f);
+  return f;
+}
+export const liveFriendly = (s, id) => s.friendlies.find((f) => f.id === id && !f.dead && !f.hidden);
+export function damageFriendly(s, f, dmg) {
+  f.lastHit = s.t;
+  const absorbed = Math.min(f.shield, dmg);
+  f.shield -= absorbed; f.hull -= dmg - absorbed;
+  if (f.hull <= 0 && !f.dead) {
+    f.dead = true; f.hull = 0;
+    s.fx.push({ k: 'boom', x: f.x, y: f.y, until: s.t + 1.2, d: 1.2, big: true });
+    addLog(s, `${f.name} destroyed!`);
+    if (s.sci.scan === f.id) s.sci.scan = null;
+  }
+}
+// Big banner on the main screen, in or out of a mission.
+function flashAll(s, text, secs = 3) { if (s.mission) { s.mission.flash = text; s.mission.flashUntil = s.t + secs; } }
+// Who an enemy is after: a friendly ship (e.target) while it lives, otherwise us.
+const targetOf = (s, e) => (e.target && liveFriendly(s, e.target)) || s.ship;
 
 // What each station did last, for the crew panel on the main screen. Small, continuous inputs
 // (steering, sliders) don't push a bigger action off the panel for a few seconds.
@@ -189,6 +226,7 @@ export function applyInput(s, role, a, v) {
       s.sys[v].heat = 0; did(s, role, `Coolant on ${v}`); break;
     case 'scan': {
       if (v === 'RELAY' && s.relay && !s.relay.scanned) { if (s.sci.scan !== 'RELAY') did(s, role, 'Scanning the relay', true); s.sci.scan = 'RELAY'; break; }
+      const fr = liveFriendly(s, v); if (fr) { if (s.sci.scan !== fr.id) did(s, role, `Scanning ${fr.name}`, true); s.sci.scan = fr.id; break; }
       const e = liveEnemy(s, v); if (e && s.sci.scan !== e.id) did(s, role, `Scanning ${e.scanned ? e.name : 'contact ' + e.id}`, true); s.sci.scan = e ? e.id : null; break;
     }
     case 'screen': if (['tactical', 'long', 'forward'].includes(v)) { s.sci.screen = v; did(s, role, `Main screen: ${v === 'long' ? 'long range' : v}`); } break;
@@ -384,6 +422,11 @@ export function step(s, dt) {
     s.relay.scanProg = Math.min(1, s.relay.scanProg + (dt / 6) * f(s, 'sensors'));
     if (s.relay.scanProg >= 1) { s.relay.scanned = true; s.sci.scan = null; addLog(s, `Scan complete: ${s.relay.lifeSigns} life signs aboard the relay`); }
   }
+  const fscan = liveFriendly(s, s.sci.scan);
+  if (fscan && !fscan.scanned && dist(ship, fscan) <= range) {
+    fscan.scanProg = Math.min(1, fscan.scanProg + (dt / 4) * f(s, 'sensors'));
+    if (fscan.scanProg >= 1) { fscan.scanned = true; s.sci.scan = null; addLog(s, `Scan complete: ${fscan.name}. ${fscan.cargo || 'Nothing unusual aboard'}`); }
+  }
   const scanning = liveEnemy(s, s.sci.scan);
   if (scanning && !scanning.scanned && dist(ship, scanning) <= range) {
     scanning.scanProg = Math.min(1, scanning.scanProg + (dt / 6) * f(s, 'sensors'));
@@ -402,6 +445,21 @@ export function step(s, dt) {
     }
   }
 
+  // friendly ships: fly the route, then hold; slide around rocks; shields come back when not under fire
+  for (const fr of s.friendlies) {
+    if (fr.dead || fr.hidden) continue;
+    const wp = fr.route[0];
+    if (wp) {
+      const d = dist(fr, wp), want = bearing(fr, wp);
+      fr.h += clamp(angDiff(fr.h, want), -1.2 * dt, 1.2 * dt);
+      fr.v = Math.min(fr.speed, d * 0.6 + 6);
+      if (d < 25) fr.route.shift();
+    } else fr.v = Math.max(0, fr.v - 20 * dt);
+    fr.x += Math.cos(fr.h) * fr.v * dt; fr.y += Math.sin(fr.h) * fr.v * dt;
+    for (const rock of s.debris) { const rr = rock.r + 30, dd = dist(fr, rock); if (dd < rr) { const a = bearing(rock, fr); fr.x = rock.x + Math.cos(a) * rr; fr.y = rock.y + Math.sin(a) * rr; } }
+    if (s.t - fr.lastHit > 4) fr.shield = Math.min(fr.maxShield, fr.shield + 3 * dt);
+  }
+
   // enemies
   for (const e of s.enemies) {
     if (e.dead || e.dormant) continue;
@@ -412,9 +470,23 @@ export function step(s, dt) {
       continue;
     }
     if (e.held) { if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt); continue; } // surrendered: powered down, holding position
+    const tg = targetOf(s, e);
+    if (e.type === 'pod') { // boarding shuttle: straight at the target, latch on at contact
+      const a = bearing(e, tg); e.h = a; e.x += Math.cos(a) * T.speed * dt; e.y += Math.sin(a) * T.speed * dt;
+      if (dist(e, tg) < 30) {
+        e.dead = true; e.respawnAt = Infinity;
+        if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
+        if (tg === ship) {
+          const k = SYSTEMS[Math.floor(rand(0, SYSTEMS.length))];
+          s.stats.boarded = (s.stats.boarded || 0) + 1; startFire(s, k); damageShip(s, 6, e);
+          addLog(s, `Boarding party aboard! Sabotage in ${k}`); flashAll(s, 'BOARDED!');
+        } else { damageFriendly(s, tg, 40); addLog(s, `Boarders latched onto ${tg.name}!`); }
+      }
+      continue;
+    }
     if (T.speed > 0) {
       e.orbitAng += e.orbitDir * T.orbitW * dt;
-      const gx = ship.x + Math.cos(e.orbitAng) * T.orbitR, gy = ship.y + Math.sin(e.orbitAng) * T.orbitR;
+      const gx = tg.x + Math.cos(e.orbitAng) * T.orbitR, gy = tg.y + Math.sin(e.orbitAng) * T.orbitR;
       const d = Math.hypot(gx - e.x, gy - e.y), sp = Math.min(T.speed * dt, d);
       if (d > 1) { e.h = Math.atan2(gy - e.y, gx - e.x); e.x += ((gx - e.x) / d) * sp; e.y += ((gy - e.y) / d) * sp; }
       // enemies fly around debris too: slide along the rock instead of through it
@@ -422,29 +494,29 @@ export function step(s, dt) {
         const rr = rock.r + (e.type === 'cruiser' ? 40 : 22), dd = dist(e, rock);
         if (dd < rr) { const a = bearing(rock, e); e.x = rock.x + Math.cos(a) * rr; e.y = rock.y + Math.sin(a) * rr; }
       }
-    } else e.h = bearing(e, ship);
+    } else e.h = bearing(e, tg);
     if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt);
     if (e.passive) continue;
     // Wind-up: TORP_ARM seconds before launch the enemy is visibly "arming" (Science can call it).
     // Only one enemy launch per TORP_SPACING seconds, reserved when the wind-up starts.
     // No point-blank shots: a torpedo always flies long enough for a callout.
-    if (!e.armed && s.t >= e.fireAt - TORP_ARM && dist(e, ship) < 900 && dist(e, ship) > 250) {
+    if (!e.armed && s.t >= e.fireAt - TORP_ARM && dist(e, tg) < 900 && dist(e, tg) > 250) {
       if (s.t + TORP_ARM < s.nextEnemyTorp) e.fireAt = s.nextEnemyTorp + rand(0.5, 2);
       else { e.armed = true; e.fireAt = s.t + TORP_ARM; s.nextEnemyTorp = e.fireAt + TORP_SPACING; }
     }
     if (e.armed && s.t >= e.fireAt) {
       e.armed = false;
       e.fireAt = s.t + rand(T.torp[0], T.torp[1]);
-      if (dist(e, ship) >= 900 || dist(e, ship) <= 200) continue; // target slipped away or got too close during the wind-up
-      const tt = dist(e, ship) / ENEMY_TORP_SPEED;
-      const ax = ship.x + Math.cos(ship.h) * ship.v * tt, ay = ship.y + Math.sin(ship.h) * ship.v * tt;
-      s.torps.push({ id: nextId++, owner: 'enemy', x: e.x, y: e.y, h: Math.atan2(ay - e.y, ax - e.x), life: 14, dmg: T.torpDmg, from: { x: e.x, y: e.y } });
+      if (dist(e, tg) >= 900 || dist(e, tg) <= 200) continue; // target slipped away or got too close during the wind-up
+      const tt = dist(e, tg) / ENEMY_TORP_SPEED, tv = tg.v || 0;
+      const ax = tg.x + Math.cos(tg.h) * tv * tt, ay = tg.y + Math.sin(tg.h) * tv * tt;
+      s.torps.push({ id: nextId++, owner: 'enemy', x: e.x, y: e.y, h: Math.atan2(ay - e.y, ax - e.x), life: 14, dmg: T.torpDmg, from: { x: e.x, y: e.y }, at: tg === ship ? null : tg.id });
       addLog(s, `${e.name}: torpedo launched`);
     }
-    if (T.beam && s.t >= e.beamAt && dist(e, ship) < 500) {
+    if (T.beam && s.t >= e.beamAt && dist(e, tg) < 500) {
       e.beamAt = s.t + T.beam;
-      damageShip(s, T.beamDmg, e);
-      s.fx.push({ k: 'ebeam', x1: e.x, y1: e.y, x2: ship.x, y2: ship.y, until: s.t + 0.35 });
+      if (tg === ship) damageShip(s, T.beamDmg, e); else damageFriendly(s, tg, T.beamDmg);
+      s.fx.push({ k: 'ebeam', x1: e.x, y1: e.y, x2: tg.x, y2: tg.y, until: s.t + 0.35 });
     }
   }
 
@@ -464,6 +536,8 @@ export function step(s, dt) {
       }
     } else {
       p.x += Math.cos(p.h) * ENEMY_TORP_SPEED * dt; p.y += Math.sin(p.h) * ENEMY_TORP_SPEED * dt;
+      const hitF = s.friendlies.find((fr) => !fr.dead && !fr.hidden && dist(p, fr) < 34);
+      if (hitF) { p.life = 0; damageFriendly(s, hitF, p.dmg); s.fx.push({ k: 'boom', x: p.x, y: p.y, until: s.t + 0.6, d: 0.6 }); continue; }
       if (dist(p, ship) < TORP_HIT_R) {
         p.life = 0;
         if (s.t < ship.evadeUntil) { s.stats.dodged++; addLog(s, 'Torpedo dodged!'); tell(s, 'helm', '@ok|DODGED|Torpedo missed us'); }
@@ -505,6 +579,8 @@ export function snapshot(s) {
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
     enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
+    friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
+      hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
     shuttle: s.shuttle ? { x: r1(s.shuttle.x), y: r1(s.shuttle.y), h: Math.round((s.shuttle.h || 0) * 100) / 100 } : null,
     torps: s.torps.filter((p) => p.owner !== 'enemy' || dist(p, ship) <= torpDetect(s)).map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),

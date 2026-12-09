@@ -87,6 +87,17 @@ export function drawEnemy(ctx, x, y, h, type, size, o = {}) {
   }
 }
 
+// ----------------------------------------------------------------- friendlies
+// Accord ships in white and blue; fringe (civilian) ships in worn tan. Damaged ships darken.
+export function drawFriendly(ctx, x, y, h, type, size, o = {}) {
+  const sh = SH[type]; if (!sh) return;
+  const fringe = o.side === 'fringe', t = o.t || 0;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(size / 2, size / 2); ctx.lineWidth = 1.5 / size;
+  if (o.moving) flames(ctx, [[-0.98, 0.08], [-0.98, -0.08]], 0.16 + 0.05 * Math.sin(t * 30 + x), 0.04, fringe ? 'rgba(255, 190, 120, 0.8)' : 'rgba(120, 210, 255, 0.85)', fringe ? '#ffb070' : '#5cc8ff', o.lite);
+  hullDraw(ctx, sh, fringe ? '#8a7a62' : '#9fb0c4', fringe ? '#c9b48e' : '#e6eef7', fringe ? '#e0b070' : '#5cc8ff');
+  ctx.restore();
+}
+
 // ------------------------------------------------------------------- relay
 // Accord Hub station: three docking piers and solar wings around a domed core.
 export function drawRelay(ctx, x, y, r, o = {}) {

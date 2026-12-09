@@ -409,7 +409,7 @@ const BUILD = {
     $('tubes').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-tube]'); if (b && !b.disabled) { e.preventDefault(); send(b.dataset.act, Number(b.dataset.tube)); } });
     return {
       update(s) {
-        setHTML($('contacts'), s.enemies.filter((e) => range(s, e) <= 900).map((e) => {
+        setHTML($('contacts'), s.enemies.filter((e) => range(s, e) <= 900).sort((a, b) => (b.type === 'pod') - (a.type === 'pod')).map((e) => { // boarding shuttles first: they're the emergency
           const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
           const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
           return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
@@ -571,13 +571,19 @@ const BUILD = {
             <button class="btn ${scanning === 'RELAY' ? 'on' : 'role'}" data-scan="RELAY" ${rl.scanned ? 'disabled' : ''}>${rl.scanned ? 'Done' : scanning === 'RELAY' ? 'Pause' : rl.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; })() : '';
         // Once scanned, Science sees the contact's damage (hull bar: green, amber, red).
         const pct = (v, m) => m ? Math.max(0, Math.round((v / m) * 100)) : 0, hpClass = (p) => p < 30 ? 'lo' : p < 60 ? 'mid' : 'hp';
-        setHTML($('contacts'), relayRow + s.enemies.map((e) => {
+        // Friendly ships can be scanned too (cargo, crew): what Science finds can change the mission.
+        const friendRows = (s.friendlies || []).filter((fr) => !fr.dead).map((fr) => { const r = range(s, fr), inR = r <= s.sci.range;
+          return `<div class="contact friend"><div><b>${esc(fr.name)}</b>
+            <div class="small">${r} m · hull ${pct(fr.hull, fr.maxHull)}% · ${fr.scanned ? esc(fr.cargo || 'nothing unusual') : inR ? `scan ${Math.round(fr.scanProg * 100)}%` : 'out of sensor range'}</div>
+            <div class="bar" style="margin-top:4px"><i class="${fr.scanned ? hpClass(pct(fr.hull, fr.maxHull)) : ''}" style="width:${fr.scanned ? pct(fr.hull, fr.maxHull) : Math.round(fr.scanProg * 100)}%"></i></div></div>
+            <button class="btn ${scanning === String(fr.id) ? 'on' : 'role'}" data-scan="${fr.id}" ${fr.scanned ? 'disabled' : ''}>${fr.scanned ? 'Done' : scanning === String(fr.id) ? 'Pause' : fr.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; }).join('');
+        setHTML($('contacts'), relayRow + friendRows + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
           return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
             <div class="small">${r} m · ${e.scanned ? `hull ${pct(e.hull, e.maxHull)}% · shields ${pct(e.shield, e.maxShield)}%` : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px">${e.scanned ? `<i class="${hpClass(pct(e.hull, e.maxHull))}" style="width:${pct(e.hull, e.maxHull)}%"></i>` : `<i style="width:${Math.round(e.scanProg * 100)}%"></i>`}</div></div>
             <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
-        }).join('') || (relayRow ? '' : '<p class="small">No contacts</p>'));
+        }).join('') || (relayRow || friendRows ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;
         $('reading').textContent = p.target ? p.target.join(' · ') : '? · ? · ?';

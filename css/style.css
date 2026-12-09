@@ -410,3 +410,4 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .cap-log div { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, .05); }
 .cap-log div:first-child { color: var(--captain); }
 .tv-comms { bottom: 168px; }
+.contact.friend b { color: #9fdcff; }

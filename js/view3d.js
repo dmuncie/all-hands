@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // Player: Accord light cruiser. Enemies are the Ironwake faction. The sim calls the Dreadnought 'cruiser'.
-const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought' };
+const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter' };
 const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
 // relay: Accord Hub station. sentry: Ironwake torpedo sentry (Body plus a Head that turns to aim).
 const PROP_FILES = ['relay', 'sentry'];
@@ -14,14 +14,17 @@ const PROP_FILES = ['relay', 'sentry'];
 // Engine nozzles per ship, in the model's normalized space (x across, y up, z along; the tail is about -0.5),
 // measured from rear renders: [x, y, z, size]. One glow per nozzle.
 const ENGINES = {
+  corvette: [[-0.126, 0, -0.47, 0.75], [0.126, 0, -0.47, 0.75]],
+  freighter: [[-0.1, 0.048, -0.47, 0.5], [0.1, 0.048, -0.47, 0.5], [-0.1, -0.06, -0.47, 0.5], [0.1, -0.06, -0.47, 0.5]],
+  gunboat: [[-0.17, 0.03, -0.47, 0.6], [0.17, 0.03, -0.47, 0.6], [0, 0.018, -0.47, 0.9]],
   player: [[-0.056, 0.034, -0.46, 0.75], [0.056, 0.034, -0.46, 0.75], [-0.146, -0.023, -0.46, 0.75], [0.146, -0.023, -0.46, 0.75], [-0.03, -0.071, -0.46, 0.4], [0.03, -0.071, -0.46, 0.4]],
   destroyer: [-1, 1].flatMap((s) => [[s * 0.086, 0.016, -0.47, 0.8], [s * 0.146, -0.053, -0.47, 0.8], [s * 0.08, -0.111, -0.47, 0.8]]),
   frigate: [-1, 1].flatMap((s) => [[s * 0.184, 0.049, -0.47, 0.7], [s * 0.09, 0.011, -0.47, 0.7], [s * 0.188, -0.038, -0.47, 0.7], [s * 0.128, -0.109, -0.47, 0.7]]),
   cruiser: [[0, 0.075], [-0.101, 0.026], [0.101, 0.026], [0, -0.038], [-0.101, -0.09], [0.101, -0.09], [0, -0.135]].map(([x, y]) => [x, y, -0.49, 0.32]),
 };
-const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
+const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80, corvette: 56, gunboat: 74, freighter: 62 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
-const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55 };
+const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55, corvette: 60, gunboat: 80, freighter: 70 };
 
 const HULL_GLOW = 0.3;  // lets the hull paint show in the dark so ships read against the rocks
 const ROCK_SHADE = 0.75; // asteroids a touch darker than the ships
@@ -105,11 +108,14 @@ export async function createView3D(canvas, base = 'models/') {
   const shipTpl = {};
   for (const [k, f] of Object.entries(SHIP_FILES)) { const m = tame(loaded[f], HULL_GLOW); m.rotation.y = Math.PI; shipTpl[k] = normalize(m); }
   const glowTex = glowTexture();
-  function makeShip(type) {
+  // tint: repaint (multiplies the texture), e.g. worn civilian freighters. blue: Accord-style engine glow.
+  function makeShip(type, { tint = null, blue = type === 'player' } = {}) {
     const yaw = new THREE.Group(), bank = new THREE.Group(); yaw.add(bank);
-    bank.add(shipTpl[type].clone(true));
+    const body = shipTpl[type].clone(true);
+    if (tint) body.traverse((m) => { if (m.isMesh) m.material = [].concat(m.material).map((mt) => { const c = mt.clone(); c.color = new THREE.Color(tint); return c; })[0]; });
+    bank.add(body);
     yaw.userData.glows = (ENGINES[type] || [[0, 0, -0.5, 1]]).map(([x, y, z, k]) => {
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: type === 'player' ? 0x8fd0ff : 0xff9a6b, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: blue ? 0x8fd0ff : 0xff9a6b, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       glow.position.set(x, y, z - 0.02); glow.userData.k = k; bank.add(glow); return glow;
     });
     return yaw;
@@ -188,6 +194,7 @@ export async function createView3D(canvas, base = 'models/') {
     // enemies
     const seen = new Set();
     for (const e of v.enemies || []) {
+      if (e.type === 'pod') continue; // boarding shuttles are drawn on the 2D layer
       seen.add(e.id);
       let g = ships.get(e.id);
       // ids restart every game (E1, E2...), so a remembered model may belong to a different ship type: rebuild it
@@ -204,6 +211,20 @@ export async function createView3D(canvas, base = 'models/') {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
         for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);
       }
+    }
+    // friendly ships
+    for (const fr of v.friendlies || []) {
+      if (fr.dead) continue;
+      const key = 'f:' + fr.id, look = fr.type + (fr.tint || '');
+      seen.add(key);
+      let g = ships.get(key);
+      if (g && g.userData.look !== look) { scene.remove(g); ships.delete(key); g = null; }
+      if (!g) { g = makeShip(fr.type, { tint: fr.tint, blue: fr.side === 'accord' }); g.userData.look = look; ships.set(key, g); scene.add(g); }
+      const u = g.userData; u.sh = u.sh == null ? fr.h : ease(u.sh, fr.h, 5, dt);
+      const s = forward ? (FWD[fr.type] || 50) : size(PX[fr.type] || 50);
+      g.position.set(fr.x, forward ? Math.sin(t * 0.6 + (hash(fr.id) % 628) / 100) * 3 : 0, fr.y); g.scale.setScalar(s);
+      g.rotation.y = yawOf(u.sh);
+      for (const gl of u.glows || []) gl.scale.setScalar((fr.v > 2 ? 0.2 : 0.08) * gl.userData.k);
     }
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
 

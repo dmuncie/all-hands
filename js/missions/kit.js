@@ -83,3 +83,17 @@ export function lose(s, logText) {
   s.over = { result: 'lost', at: s.t };
   if (logText) addLog(s, logText);
 }
+
+// ---- friendly ships and boarders
+export { spawnFriendly, liveFriendly, damageFriendly } from '../sim.js';
+// Boarding shuttles from an enemy ship, aimed at us (or a friendly ship's id). Tactical can lock and beam them.
+export function launchPods(s, from, count = 1, target = null) {
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const p = spawnEnemy(s, 'pod', { x: from.x + rand(-25, 25), y: from.y + rand(-25, 25) });
+    p.scanned = true; if (target) p.target = target; ids.push(p.id);
+  }
+  addLog(s, `${from.name || 'Enemy'} launched ${count > 1 ? count + ' boarding shuttles' : 'a boarding shuttle'}!`);
+  tell(s, 'tactical', '!BOARDERS: lock and beam them');
+  return ids;
+}
