@@ -31,10 +31,9 @@ export function missionOnComms(s, c, choice) {
     const e = s.enemies.find((x) => x.id === c.enemy && !x.dead);
     if (choice === 'accept') {
       s.stats.surrendered = true; m.warned = true;
-      if (e) { e.held = true; e.passive = true; e.v = 0; }
-      addLog(s, 'Captain Kesh is aboard as our prisoner. Her cruiser has powered down');
-      addLog(s, "Kesh: \"Our Dreadnought is on its way. When it shows up, run.\"");
-      outcome(s, c.from, 'Surrender ACCEPTED. Their cruiser powered down and Captain Kesh is aboard as our prisoner. She warned us: their Dreadnought is on its way. When it shows up, run.');
+      if (e) { e.held = true; e.passive = true; e.v = 0; s.shuttle = { x: e.x, y: e.y }; }
+      addLog(s, "Their cruiser has powered down. Captain Kesh's shuttle is on its way over");
+      outcome(s, c.from, "Surrender ACCEPTED. Their cruiser has powered down. Captain Kesh is flying over by shuttle to give herself up.");
       flash(s, 'SURRENDER ACCEPTED');
     } else {
       s.stats.surrendered = false;
@@ -86,7 +85,22 @@ function arrive(s) {
   addLog(s, 'Jump complete. Debris field ahead. The relay is not answering hails');
 }
 
+// Kesh's shuttle flies from her cruiser to our ship. When it docks, she's our prisoner and gives her warning.
+function shuttleStep(s, dt) {
+  const p = s.shuttle; if (!p) return;
+  const dx = s.ship.x - p.x, dy = s.ship.y - p.y, d = Math.hypot(dx, dy), v = 55 + Math.abs(s.ship.v); // slow enough to watch it cross, fast enough to catch a moving ship
+  if (d < 26 || s.over) {
+    s.shuttle = null; s.stats.prisonerAboard = true;
+    addLog(s, "Kesh's shuttle has docked. She's in the brig");
+    addLog(s, 'Kesh: "Our Dreadnought is on its way. When it shows up, run."');
+    outcome(s, 'Captain Kesh', 'Shuttle docked. Captain Kesh is in our brig. She warned us: their Dreadnought is on its way. When it shows up, run.');
+    return;
+  }
+  p.x += (dx / d) * v * dt; p.y += (dy / d) * v * dt; p.h = Math.atan2(dy, dx);
+}
+
 export function missionStep(s, dt) {
+  shuttleStep(s, dt);
   const m = s.mission, since = s.t - m.beatAt;
   if (m.flash && s.t > m.flashUntil) m.flash = null;
   const byId = (id) => s.enemies.find((e) => e.id === id);
@@ -116,7 +130,7 @@ export function missionStep(s, dt) {
           const stood = s.torps.filter((p) => p.owner === 'ship' && p.target === hurt.id);
           for (const p of stood) p.life = 0;
           if (stood.length) addLog(s, `${stood.length} torpedo${stood.length > 1 ? 'es' : ''} stood down: target is surrendering`);
-          s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, who: 'kesh', text: "We yield! We'll power down and I'll come aboard. And I'll tell you what's coming for you.",
+          s.comms = { id: 'surrender', enemy: hurt.id, from: hurt.name, who: 'kesh', text: "We yield! We'll power down, and I'll come over to you by shuttle. Hold your fire and I'll tell you what's coming.",
             options: [{ id: 'accept', label: 'Accept: they stand down' }, { id: 'refuse', label: 'Refuse: keep fighting' }], expires: s.t + 30 };
           setBeat(s, 'surrender', 'The Ironwake cruiser is surrendering. Captain decides. Science answers the hail.');
           flash(s, 'INCOMING HAIL');

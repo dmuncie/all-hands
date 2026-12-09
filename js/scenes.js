@@ -5,7 +5,7 @@
 // (her cruiser destroyed), or gone (her cruiser was still out there when we jumped).
 export function keshFate(game) {
   const c = game.enemies.find((e) => e.type === 'destroyer');
-  if (game.stats.surrendered) return 'prisoner';
+  if (game.stats.surrendered || game.stats.prisonerAboard) return 'prisoner';
   if (!c || c.dead) return 'pod';
   return 'escaped';
 }
@@ -31,16 +31,16 @@ export function debriefFor(game) {
       { who: 'vasko', text: `Good work out there. ${caught}` },
       { who: 'vasko', text: 'She will stand trial at Bastion Station, in public. The fringe worlds need to see what rebellion costs. Bring her in.' },
       { who: 'kesh', text: fate === 'prisoner' ? 'A show trial. You know what happens to my crew once the cameras are off.' : 'You already took my ship. Now he wants the rest of us on display.' },
-      { who: 'kesh', text: 'I surrendered to you, Captain, not to him. Let us go, and you have my word we go dark.' }],
+      { who: 'kesh', text: 'I surrendered to you, Captain, not to him. Give me a shuttle and a head start, and I will pull my crew out of this war.' }],
     vote: { id: 'kesh', q: 'What do we do with Captain Kesh?', fallback: 'handover',
-      opts: [{ id: 'handover', label: 'Hand her over to Fleet Command' }, { id: 'release', label: 'Let her and her crew go' }] },
+      opts: [{ id: 'handover', label: 'Hand her over at Bastion Station' }, { id: 'release', label: 'Give her a shuttle and let her go' }] },
     after: {
       handover: [
         { who: 'vasko', text: 'The right call, Captain. Bring her to Bastion. Your orders will follow.' },
         { who: 'kesh', text: 'Remember this day when they come for your world.' }],
       release: [
-        { who: 'kesh', text: "I won't forget this, Captain. Neither will the Ironwake." },
-        { who: 'vasko', text: 'Her ship has gone dark, and so has my prisoner. I want a full report, Captain. Commander Ven will be reading it.' }],
+        { who: 'kesh', text: "A shuttle and a head start. I won't forget this, Captain. Neither will the Ironwake." },
+        { who: 'vasko', text: 'Her shuttle broke loose on the way to Bastion? An Ironwake captain, gone, on your watch. I want a full report, Captain. Commander Ven will be reading it.' }],
     },
   };
 }

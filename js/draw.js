@@ -78,6 +78,14 @@ export function drawTactical(ctx, W, H, v, opt) {
       ctx.beginPath(); ctx.moveTo(...P({ x: f.x1, y: f.y1 })); ctx.lineTo(...P({ x: f.x2, y: f.y2 })); ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 1;
     }
   }
+  if (v.shuttle) { // Kesh's shuttle flying over to surrender
+    const [x, y] = P(v.shuttle), h = v.shuttle.h || 0;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(1.7, 1.7);
+    ctx.fillStyle = 'rgba(255, 170, 90, .35)'; ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-18, 0); ctx.lineTo(-5, 3); ctx.fill();
+    ctx.fillStyle = '#f2f5fa'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 4.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    if (opt.labels) { ctx.font = '13px Chakra Petch, sans-serif'; ctx.fillStyle = '#ffc9a0'; ctx.fillText("Kesh's shuttle", x + 10, y - 8); }
+  }
   for (const p of v.torps || []) {
     if (opt.hideEnemyTorps && p.o === 'e') continue;
     if (opt.torpRange != null && p.o === 'e' && Math.hypot(p.x - ship.x, p.y - ship.y) > opt.torpRange) continue;
@@ -242,6 +250,7 @@ export function blend(prev, next, a) {
     ...next,
     ship: { ...next.ship, x: lerp(prev.ship.x, next.ship.x), y: lerp(prev.ship.y, next.ship.y), h: lerpA(prev.ship.h, next.ship.h) },
     enemies: next.enemies.map((e) => { const p = pe.get(e.id); return p ? { ...e, x: lerp(p.x, e.x), y: lerp(p.y, e.y), h: lerpA(p.h, e.h) } : e; }),
+    shuttle: next.shuttle && prev.shuttle ? { ...next.shuttle, x: lerp(prev.shuttle.x, next.shuttle.x), y: lerp(prev.shuttle.y, next.shuttle.y) } : next.shuttle,
     torps: next.torps.map((o) => { const p = pt.get(o.id); return p ? { ...o, x: lerp(p.x, o.x), y: lerp(p.y, o.y) } : o; }),
   };
 }
