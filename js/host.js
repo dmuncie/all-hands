@@ -493,7 +493,7 @@ export function startHost(app) {
       // Only show mission rows the crew actually reached, so a loss doesn't spoil what comes later.
       const M = MISSIONS[game.mode];
       if (M && M.endRows) rows.push(...M.endRows(game));
-      rows.push(['Enemies destroyed', st.kills], ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
+      rows.push(['Enemies destroyed', st.kills], ...(st.podKills ? [['Boarding shuttles shot down', st.podKills]] : []), ['Torpedoes dodged', st.dodged], ['Torpedoes left', game.tac.torps + game.tac.tubes.filter((t) => t.state !== 'empty').length], ['Fires started', st.fires], ['Hits taken', st.hits]);
       $('over-stats').innerHTML = rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('');
       showLineup(won);
       // Debrief: hails, and sometimes a crew vote. It starts by itself after a moment on the lineup.

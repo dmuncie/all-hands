@@ -16,9 +16,9 @@ let nextId = 1;
 // Enemy types. torp = [min, max] seconds between torpedoes; beam = seconds between beam shots.
 export const TYPES = {
   // The ambush is one cruiser (internal type 'destroyer') and two frigates: about the same total hull and shields as the old two raiders plus an interceptor.
-  destroyer: { name: 'Ironwake Cruiser', shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2 },
-  frigate: { name: 'Ironwake Frigate', shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35 },
-  cruiser: { name: 'Ironwake Dreadnought', shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
+  destroyer: { name: 'Ironwake Cruiser', turn: 1.3, moves: { orbit: 3, run: 1.5, flank: 2, standoff: 3 }, breakOff: 0.25, shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2 },
+  frigate: { name: 'Ironwake Frigate', turn: 2.2, moves: { orbit: 2.5, run: 3.5, flank: 2, standoff: 1 }, breakOff: 0.5, shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35 },
+  cruiser: { name: 'Ironwake Dreadnought', turn: 0.7, moves: { orbit: 5, flank: 2, standoff: 3 }, breakOff: 0, shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
   platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
   // Boarding shuttle: flies straight at its target and latches on. One beam or torpedo kills it.
   pod: { name: 'Boarding shuttle', shield: 0, hull: 14, speed: 62, orbitR: 0, orbitW: 0, torp: [999, 999], torpDmg: 0, dodge: 0 },
@@ -282,12 +282,22 @@ function fireTube(s, i) {
 }
 
 export function damageEnemy(s, e, dmg, byFriend = false) {
+  const T0 = TYPES[e.type];
+  if (T0 && T0.breakOff && dmg >= 15 && !e.fleeing && s.t > (e.breakReady || 0) && Math.random() < T0.breakOff) {
+    e.man = { k: 'break', until: s.t + rand(2.5, 3.5), side: Math.random() < 0.5 ? 1 : -1 }; e.breakReady = s.t + 9;
+  }
+  if (e.fleeing && e.escapes) return; // a story character breaking off: shields up, out of the fight, jumping away
+  // Story characters (escapeAt: a hull fraction) never die: the hit that would take them below it makes them run.
+  if (e.escapeAt && e.hull - Math.max(0, dmg - e.shield) <= e.maxHull * e.escapeAt) {
+    e.shield = 0; e.hull = Math.max(1, Math.min(e.hull, Math.round(e.maxHull * e.escapeAt)));
+    e.fleeing = true; e.escapes = true; e.lastHit = s.t; return;
+  }
   e.lastHit = s.t;
   if (e.dormant) { e.dormant = false; e.hidden = false; }
   const absorbed = Math.min(e.shield, dmg);
   e.shield -= absorbed; e.hull -= dmg - absorbed;
   if (e.hull <= 0) {
-    e.dead = true; e.respawnAt = s.t + 8; if (!byFriend) s.stats.kills++;
+    e.dead = true; e.respawnAt = s.t + 8; if (!byFriend) { if (e.type === 'pod') s.stats.podKills = (s.stats.podKills || 0) + 1; else s.stats.kills++; }
     s.fx.push({ k: 'boom', x: e.x, y: e.y, until: s.t + 1.2, d: 1.2, big: true });
     addLog(s, e.name + ' destroyed');
     if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
@@ -458,7 +468,8 @@ export function step(s, dt) {
     if (fr.dead || fr.hidden) continue;
     const wp = fr.route[0];
     if (wp) {
-      const d = dist(fr, wp), want = bearing(fr, wp);
+      const d = dist(fr, wp), rep = avoidance(s, fr, 80);
+      const want = Math.atan2(Math.sin(bearing(fr, wp)) + rep.y * 1.5, Math.cos(bearing(fr, wp)) + rep.x * 1.5);
       fr.h += clamp(angDiff(fr.h, want), -1.2 * dt, 1.2 * dt);
       fr.v = Math.min(fr.speed, d * 0.6 + 6);
       if (d < 25) fr.route.shift();
@@ -484,7 +495,11 @@ export function step(s, dt) {
     const T = TYPES[e.type];
     if (e.fleeing) {
       const a = bearing(ship, e); e.h = a; e.x += Math.cos(a) * 90 * dt; e.y += Math.sin(a) * 90 * dt;
-      if (dist(ship, e) > 1800) { e.dead = true; e.respawnAt = Infinity; addLog(s, `${e.name} has left sensor range`); }
+      if (e.fleeAt == null) e.fleeAt = s.t;
+      if (e.escapes && s.t - e.fleeAt > 7) { // story characters jump out rather than limping off-screen
+        e.dead = true; e.respawnAt = Infinity; e.escaped = true;
+        s.fx.push({ k: 'jumpout', x: e.x, y: e.y, until: s.t + 1, d: 1 }); addLog(s, `${e.name} jumped away`);
+      } else if (dist(ship, e) > 1800) { e.dead = true; e.respawnAt = Infinity; e.escaped = true; addLog(s, `${e.name} has left sensor range`); }
       continue;
     }
     if (e.held) { if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt); continue; } // surrendered: powered down, holding position
@@ -503,10 +518,15 @@ export function step(s, dt) {
       continue;
     }
     if (T.speed > 0) {
-      e.orbitAng += e.orbitDir * T.orbitW * dt;
-      const gx = tg.x + Math.cos(e.orbitAng) * T.orbitR, gy = tg.y + Math.sin(e.orbitAng) * T.orbitR;
-      const d = Math.hypot(gx - e.x, gy - e.y), sp = Math.min(T.speed * dt, d);
-      if (d > 1) { e.h = Math.atan2(gy - e.y, gx - e.x); e.x += ((gx - e.x) / d) * sp; e.y += ((gy - e.y) / d) * sp; }
+      // Fly a maneuver (circle, strafing run, flank, stand off, break away), steering with a real turn rate
+      // and pushing away from anything we're about to hit.
+      const goal = maneuver(s, e, T, tg, dt);
+      let vx = goal.x - e.x, vy = goal.y - e.y; const gd = Math.hypot(vx, vy) || 1; vx /= gd; vy /= gd;
+      const rep = avoidance(s, e, e.type === 'cruiser' ? 140 : 90); vx += rep.x * 1.8; vy += rep.y * 1.8;
+      e.h += clamp(angDiff(e.h, Math.atan2(vy, vx)), -(T.turn || 1.5) * dt, (T.turn || 1.5) * dt);
+      const sp = T.speed * goal.sp * (gd < 70 ? Math.max(0.3, gd / 70) : 1);
+      e.vx = Math.cos(e.h) * sp; e.vy = Math.sin(e.h) * sp;
+      e.x += e.vx * dt; e.y += e.vy * dt;
       // enemies fly around debris too: slide along the rock instead of through it
       for (const rock of s.debris) {
         const rr = rock.r + (e.type === 'cruiser' ? 40 : 22), dd = dist(e, rock);
@@ -537,6 +557,8 @@ export function step(s, dt) {
       s.fx.push({ k: 'ebeam', x1: e.x, y1: e.y, x2: tg.x, y2: tg.y, until: s.t + 0.35 });
     }
   }
+
+  collide(s);
 
   // torpedoes
   for (const p of s.torps) {
@@ -595,7 +617,7 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, arming: !!e.armed })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
@@ -626,4 +648,105 @@ export function addSite(s, { x, y, name, found, secs = 5, hidden = false }) {
 export function whisper(s, to, from, text) {
   s.whisper = { to, from, text, at: s.t };
   tell(s, to, '!PRIVATE MESSAGE: open Comms');
+}
+
+// ---- flight: maneuvers, avoidance, collisions
+
+// Collision sizes (world units) by ship type. Stations use their docking radius plus a margin.
+const BODY_R = { player: 26, frigate: 20, destroyer: 28, cruiser: 52, platform: 20, corvette: 22, gunboat: 30, freighter: 28 };
+const bodyR = (o) => (o === undefined ? 0 : BODY_R[o.type] || 24);
+
+// Everything solid in space right now: our ship, awake enemies (not boarding shuttles), friendly ships, the station.
+function bodies(s) {
+  const out = [{ o: s.ship, r: BODY_R.player, me: true }];
+  for (const e of s.enemies) if (!e.dead && !e.dormant && !e.hidden && e.type !== 'pod') out.push({ o: e, r: bodyR(e), enemy: true, fixed: e.type === 'platform' });
+  for (const f of s.friendlies) if (!f.dead && !f.hidden) out.push({ o: f, r: bodyR(f), friend: true });
+  if (s.relay) out.push({ o: s.relay, r: s.relay.r + 35 - BODY_R.player, fixed: true, station: true });
+  return out;
+}
+
+// A push away from whatever is closer than `margin` past touching. Stronger the closer it is.
+function avoidance(s, self, margin) {
+  let x = 0, y = 0;
+  const me = bodyR(self);
+  for (const b of bodies(s)) {
+    if (b.o === self) continue;
+    const reach = me + b.r + (b.station ? margin * 1.6 : margin), d = dist(self, b.o);
+    if (d >= reach || d < 0.01) continue;
+    const k = (1 - d / reach) ** 2, a = bearing(b.o, self);
+    x += Math.cos(a) * k; y += Math.sin(a) * k;
+  }
+  return { x, y };
+}
+
+// Pick and fly maneuvers so ships don't just circle. Each one returns a point to steer at and a speed factor.
+function maneuver(s, e, T, tg, dt) {
+  let M = e.man;
+  if (!M || s.t > M.until || M.done) {
+    const w = T.moves || { orbit: 1 }, keys = Object.keys(w), sum = keys.reduce((a, k) => a + w[k], 0);
+    let r = Math.random() * sum, k = keys[0];
+    for (const key of keys) { r -= w[key]; if (r <= 0) { k = key; break; } }
+    const d = dist(e, tg);
+    if (k === 'run' && d < 260) k = 'orbit'; // too close to line up a pass
+    M = e.man = { k, until: s.t + rand(5, 10), rf: rand(0.75, 1.25), side: Math.random() < 0.5 ? 1 : -1 };
+    if (k === 'orbit' && Math.random() < 0.35) e.orbitDir *= -1; // switch direction now and then
+    if (k === 'run') { M.a = bearing(e, tg); M.until = s.t + 9; }
+  }
+  switch (M.k) {
+    case 'run': { // strafing pass: line up beside the target, blow past it, then swing back around
+      const perp = M.a + M.side * Math.PI / 2;
+      if (!M.passed) {
+        if (dist(e, tg) < 150) M.passed = true;
+        return { x: tg.x + Math.cos(perp) * 90, y: tg.y + Math.sin(perp) * 90, sp: 1.3 };
+      }
+      const out = { x: tg.x + Math.cos(M.a) * 480 + Math.cos(perp) * 90, y: tg.y + Math.sin(M.a) * 480 + Math.sin(perp) * 90 };
+      if (dist(e, out) < 80) M.done = true;
+      return { ...out, sp: 1.2 };
+    }
+    case 'flank': { // get behind the target, where its forward guns can't follow
+      const back = (tg.h || 0) + Math.PI + M.side * 0.5, r = T.orbitR * 0.85;
+      return { x: tg.x + Math.cos(back) * r, y: tg.y + Math.sin(back) * r, sp: 1.1 };
+    }
+    case 'standoff': { // hang back at long range and lob torpedoes
+      const a = bearing(tg, e), r = 700;
+      return { x: tg.x + Math.cos(a + M.side * 0.25) * r, y: tg.y + Math.sin(a + M.side * 0.25) * r, sp: 0.8 };
+    }
+    case 'break': { // just took a hard hit: veer away hard, then come back in
+      const a = bearing(tg, e) + M.side * 1.1;
+      return { x: e.x + Math.cos(a) * 400, y: e.y + Math.sin(a) * 400, sp: 1.35 };
+    }
+    default: { // circle the target, at a radius that varies from one orbit to the next
+      e.orbitAng += e.orbitDir * T.orbitW * dt;
+      const r = T.orbitR * (M.rf || 1);
+      return { x: tg.x + Math.cos(e.orbitAng) * r, y: tg.y + Math.sin(e.orbitAng) * r, sp: 1 };
+    }
+  }
+}
+
+// Ships and stations are solid: overlapping bodies get pushed apart. A real impact on our ship hurts both sides.
+function collide(s) {
+  const B = bodies(s), ship = s.ship;
+  for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
+    const a = B[i], b = B[j];
+    if (a.fixed && b.fixed) continue;
+    const d = dist(a.o, b.o), min = a.r + b.r;
+    if (d >= min || d < 0.01) continue;
+    const ang = bearing(a.o, b.o), over = min - d;
+    // heavier ships move less; stations don't move at all
+    const wa = a.fixed ? 0 : b.fixed ? 1 : b.r / (a.r + b.r), wb = 1 - wa;
+    a.o.x -= Math.cos(ang) * over * wa; a.o.y -= Math.sin(ang) * over * wa;
+    b.o.x += Math.cos(ang) * over * wb; b.o.y += Math.sin(ang) * over * wb;
+    if (!(a.me || b.me)) continue;
+    const other = a.me ? b : a;
+    if (s.t <= ship.bumpAt) continue;
+    const ov = other.o.vx != null ? { x: other.o.vx, y: other.o.vy } : { x: Math.cos(other.o.h || 0) * (other.o.v || 0), y: Math.sin(other.o.h || 0) * (other.o.v || 0) };
+    const rel = Math.hypot(Math.cos(ship.h) * ship.v - ov.x, Math.sin(ship.h) * ship.v - ov.y);
+    ship.bumpAt = s.t + 1; ship.lastBump = s.t; ship.v *= 0.3;
+    if (rel > 20) {
+      const dmg = Math.round(rel / 6);
+      damageShip(s, dmg, other.o);
+      if (other.enemy) damageEnemy(s, other.o, dmg, true); else if (other.friend) damageFriendly(s, other.o, dmg);
+      addLog(s, `Collision with ${other.station ? s.relay.name : other.o.name}!`);
+    }
+  }
 }

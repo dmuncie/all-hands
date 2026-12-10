@@ -55,7 +55,7 @@ export default {
     }
     switch (m.beat) {
       case 'arrive':
-        if (since > 18) raid(s);
+        if (since > 10) raid(s);
         break;
       case 'raid':
         if (s.comms && s.comms.id === 'kesh' && s.comms.expires && s.t > s.comms.expires) {
@@ -119,9 +119,9 @@ function arrive(s) {
   placeShip(s, 0, 0);
   s.comms = null;
   station(s, { ...BASTION, name: 'Bastion Station', model: 'bastion', r: 270, lifeSigns: 2400, scanned: true, scanProg: 1 });
-  debrisField(s, { count: 16, x: [-750, 750], y: [-2500, -500], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 480 }, ...[-700, -1400, -2000, -2600].map((y) => ({ x: 90, y, r: 150 }))], gap: 170 });
+  // Open space: no asteroids (Mission 1 already had a field). The threat is the raid on the freighter.
   // The freighter is slow: about two minutes to Bastion, which is the window Kesh has.
-  m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 24, shield: 80, hull: 170,
+  m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 20, shield: 80, hull: 170,
     cargo: '12 Kessa survivors, 4 crew', route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 300 }] }).id;
   m.escortId = m.hope; // the autopilot Helm keeps station on this ship
   m.jumpAllowed = false;
@@ -133,11 +133,12 @@ function arrive(s) {
 function raid(s) {
   const m = s.mission, hope = liveFriendly(s, m.hope);
   const at = (dx, dy) => ({ x: hope.x + dx, y: hope.y + dy });
-  const k = spawnEnemy(s, 'destroyer', { ...at(-700, -350), name: "Kesh's Cruiser" });
-  const f1 = spawnEnemy(s, 'frigate', at(650, -500)), f2 = spawnEnemy(s, 'frigate', at(-500, -700));
+  const k = spawnEnemy(s, 'destroyer', { ...at(-1100, -600), name: "Kesh's Cruiser" });
+  const f1 = spawnEnemy(s, 'frigate', at(1050, -800)), f2 = spawnEnemy(s, 'frigate', at(-700, -1150));
   for (const e of [k, f1, f2]) e.passive = true;
   k.target = m.hope; f1.target = m.hope; // the second frigate comes for us
   m.kesh = k.id; m.foes = [k.id, f1.id, f2.id];
+  k.escapeAt = 0.3; // Kesh runs when badly hurt; she never dies here
   alarmAll(s, 'KESH IS BACK');
   addLog(s, "Jump signatures! It's Kesh's cruiser, with two frigates");
   hail(s, { id: 'kesh', from: "Kesh's Cruiser", who: 'kesh', expires: 25,
@@ -155,21 +156,21 @@ function startFight(s) {
   flash(s, 'PROTECT THE KESSA HOPE');
 }
 
-// Kesh's cruiser sends boarding shuttles every 25 seconds: at the freighter, or at us if the captain pleaded.
+// Kesh's cruiser sends a boarding shuttle every 10 seconds: at the freighter, or at us if the captain pleaded.
 // She breaks off when her cruiser is badly hurt; she'll be back.
 function boarding(s) {
   const m = s.mission, k = byId(s, m.kesh);
-  if (!k || k.dead || k.fleeing) return;
-  if (k.hull <= k.maxHull * 0.3) {
-    k.fleeing = true;
+  if (!k || k.dead || m.keshGone) return;
+  if (k.fleeing) {
+    m.keshGone = true;
     addLog(s, "Kesh's cruiser is breaking off!");
     outcome(s, "Kesh's Cruiser", 'Kesh: "This is not over, Captain."');
     flash(s, 'KESH IS RUNNING');
     return;
   }
   if (s.t >= m.podsAt) {
-    m.podsAt = s.t + 25;
-    launchPods(s, k, 2, m.podTarget === 'ship' ? null : m.hope);
-    flash(s, m.podTarget === 'ship' ? 'BOARDING SHUTTLES INBOUND' : 'SHUTTLES HEADING FOR THE FREIGHTER');
+    m.podsAt = s.t + 10; // one at a time
+    launchPods(s, k, 1, m.podTarget === 'ship' ? null : m.hope);
+    flash(s, m.podTarget === 'ship' ? 'BOARDING SHUTTLE INBOUND' : 'SHUTTLE HEADING FOR THE FREIGHTER');
   }
 }

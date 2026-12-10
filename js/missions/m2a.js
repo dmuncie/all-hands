@@ -122,10 +122,11 @@ function arrive(s) {
   placeShip(s, 0, 0);
   s.comms = null;
   station(s, { ...BASTION, name: 'Bastion Station', model: 'bastion', r: 270, lifeSigns: 2400, scanned: true, scanProg: 1 });
-  debrisField(s, { count: 14, x: [-700, 700], y: [-1700, -450], clear: [{ x: 0, y: 0, r: 320 }, { ...BASTION, r: 480 }], gap: 150 });
+  // Open space: no asteroids here (Mission 1 already had a field). The fight is about jammers and boarders.
   // Two jammers sit off our bow, Varrek's cruiser behind them. All hidden until Varrek opens the channel.
   m.jammers = lurk(s, [{ type: 'frigate', x: -420, y: -760, name: 'Ironwake Jammer' }, { type: 'frigate', x: 460, y: -820, name: 'Ironwake Jammer' }]);
   m.varrek = lurk(s, [{ type: 'destroyer', x: 60, y: -1150, name: "Varrek's Cruiser" }])[0];
+  byId(s, m.varrek).escapeAt = 0.25; // Varrek runs when badly hurt; he never dies here
   m.escorts = lurk(s, [{ type: 'frigate', x: -200, y: -1250 }]);
   m.foes = [...m.jammers, m.varrek, ...m.escorts];
   for (const e of byIds(s, m.jammers)) e.jammer = true;
@@ -137,6 +138,9 @@ function arrive(s) {
 
 function parley(s) {
   const m = s.mission;
+  // They drop out of hiding well ahead of us (1100 to 1650 out), not on top of us.
+  const at = [[-480, -1150], [520, -1200], [60, -1550], [-260, -1650]];
+  byIds(s, m.foes).forEach((e, i) => { const [dx, dy] = at[i] || [0, -1300]; e.x = s.ship.x + dx; e.y = s.ship.y + dy; });
   wake(s, m.foes, [1, 2]);
   for (const e of byIds(s, m.foes)) e.passive = true; // they hold fire while Varrek talks
   m.jamming = true;
@@ -195,7 +199,7 @@ function escort(s) {
   }
 }
 
-// Varrek's cruiser sends boarding shuttles at us every 25 seconds while it's in the fight.
+// Varrek's cruiser sends a boarding shuttle at us every 12.5 seconds while it's in the fight.
 function boarding(s) {
   const m = s.mission;
   if ((s.stats.boarded || 0) >= BOARD_LIMIT && !s.over) {
@@ -205,18 +209,18 @@ function boarding(s) {
     return;
   }
   const v = byId(s, m.varrek);
-  if (!v || v.dead || v.fleeing) return;
-  if (v.hull <= v.maxHull * 0.25) {
-    v.fleeing = true;
+  if (!v || v.dead || m.varrekGone) return;
+  if (v.fleeing) {
+    m.varrekGone = true;
     addLog(s, "Varrek's cruiser is breaking off!");
     outcome(s, "Varrek's Cruiser", 'Varrek: "Keep her, Captain. For now."');
     flash(s, 'VARREK IS RUNNING');
     return;
   }
   if (s.t >= m.podsAt && m.beat === 'fight') {
-    m.podsAt = s.t + 25;
-    launchPods(s, v, 2);
-    flash(s, 'BOARDING SHUTTLES INBOUND');
+    m.podsAt = s.t + 12.5; // one at a time, so Tactical can deal with each
+    launchPods(s, v, 1);
+    flash(s, 'BOARDING SHUTTLE INBOUND');
   }
   if (m.beat === 'fight') {
     const n = s.stats.boarded || 0;

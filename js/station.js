@@ -412,7 +412,7 @@ const BUILD = {
         setHTML($('contacts'), s.enemies.filter((e) => range(s, e) <= 900).sort((a, b) => (b.type === 'pod') - (a.type === 'pod')).map((e) => { // boarding shuttles first: they're the emergency
           const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
           const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
-          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
+          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
             <div class="small">${range(s, e)} m · ${inArc(s, e) ? '<span style="color:var(--good)">in arc</span>' : 'out of arc'} · shield ${e.shield}%</div></div>
             <button class="btn ${locked && prog >= 1 ? 'on' : 'role'}" data-lock="${e.id}">${label}</button></div>`;
         }).join('') || '<p class="small">No contacts in weapons range</p>');
@@ -586,7 +586,7 @@ const BUILD = {
             <button class="btn ${scanning === st.id ? 'on' : 'role'}" data-scan="${st.id}" ${st.scanned ? 'disabled' : ''}>${st.scanned ? 'Done' : scanning === st.id ? 'Pause' : st.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; }).join('');
         setHTML($('contacts'), relayRow + siteRows + friendRows + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
-          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.passive ? ' (surrendering)' : ''}</b>
+          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
             <div class="small">${r} m · ${e.scanned ? `hull ${pct(e.hull, e.maxHull)}% · shields ${pct(e.shield, e.maxShield)}%` : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px">${e.scanned ? `<i class="${hpClass(pct(e.hull, e.maxHull))}" style="width:${pct(e.hull, e.maxHull)}%"></i>` : `<i style="width:${Math.round(e.scanProg * 100)}%"></i>`}</div></div>
             <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;

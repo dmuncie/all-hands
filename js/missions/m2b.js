@@ -44,7 +44,7 @@ export default {
       setBeat(s, 'quiet', 'Hold position with the Warden while Ven finishes the inspection.');
     } else {
       outcome(s, c.from, c.timedOut ? 'Ven saw it on the main screen anyway: an Ironwake freighter with an Accord shuttle on its hull.' : 'Ven: "An Ironwake freighter. With an Accord shuttle docked on it. Thank you, Captain. Late as that is."');
-      addLog(s, 'Ven: "That shuttle did not break loose."');
+      addLog(s, 'Ven: "She did not escape, did she?"');
       raid(s, 'report');
     }
   },
@@ -198,7 +198,7 @@ function reveal(s) {
 function raid(s, why) {
   const m = s.mission, w = liveFriendly(s, m.warden);
   const near = why === 'cover' && w ? w : liveFriendly(s, m.hauler) || HAULER_AT;
-  const spots = [[-520, -380], [480, -420], [60, 560]];
+  const spots = [[-1000, -700], [950, -750], [100, 1100]]; // jump in well clear, then close in
   m.foes = spots.map(([dx, dy]) => spawnEnemy(s, 'frigate', { x: near.x + dx, y: near.y + dy }).id);
   if (why === 'cover') for (const e of byIds(s, m.foes)) e.target = m.warden;
   else { const h = liveFriendly(s, m.hauler); if (h) h.route = [{ x: HAULER_AT.x + 1600, y: HAULER_AT.y - 300 }]; }

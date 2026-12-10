@@ -152,6 +152,15 @@ export async function createView3D(canvas, base = 'models/') {
   }
 
   const ships = new Map();   // enemy id -> group
+  // Forward view beams: a real beam in the scene from our ship's bow to the target (like the top-down view),
+  // a bright core inside a soft glow. Pooled: at most a few beams fire at once.
+  const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0); beamGeo.rotateX(Math.PI / 2);
+  const beamPool = [0, 1, 2, 3].map(() => {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffd0d0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const glow = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    core.scale.set(0.22, 0.22, 1); glow.scale.set(0.75, 0.75, 1); g.add(glow, core); g.visible = false; scene.add(g); return g;
+  });
   let player = null, relay = null;
   const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 4000);
@@ -193,6 +202,19 @@ export async function createView3D(canvas, base = 'models/') {
       }
     }
 
+    // beams (forward view only; the top-down view draws them on the 2D layer)
+    {
+      const fx = forward ? (v.fx || []).filter((f) => f.k === 'beam' || f.k === 'ebeam') : [];
+      beamPool.forEach((g, i) => {
+        const f = fx[i]; g.visible = !!f; if (!f) return;
+        const ours = f.k === 'beam';
+        // our beam starts just under and ahead of the camera, so it reads as coming from our own bow
+        const x1 = ours ? ship.x + Math.cos(ship.h) * 18 : f.x1, z1 = ours ? ship.y + Math.sin(ship.h) * 18 : f.y1, y1 = ours ? -9 : 0; // just below the bottom edge
+        const dx = f.x2 - x1, dz = f.y2 - z1, len = Math.hypot(dx, dz, y1);
+        g.position.set(x1, y1, z1); g.lookAt(f.x2, 0, f.y2); g.scale.set(1, 1, len);
+        g.children[0].material.color.setHex(ours ? 0xff5a5a : 0xffa030);
+      });
+    }
     // enemies
     const seen = new Set();
     for (const e of v.enemies || []) {
@@ -207,7 +229,7 @@ export async function createView3D(canvas, base = 'models/') {
       const rate = dt ? Math.atan2(Math.sin(u.sh - prevH), Math.cos(u.sh - prevH)) / dt : 0; // turn rate, radians per second
       u.bank = (u.bank || 0) + (Math.max(-0.6, Math.min(0.6, rate * 0.35)) - (u.bank || 0)) * (1 - Math.exp(-6 * dt));
       const s = forward ? (FWD[e.type] || 34) : size(PX[e.type] || 42);
-      g.position.set(e.x, forward ? Math.sin(t * 0.7 + (hash(e.id) % 628) / 100) * 4  /* ids are text like "E2": hash them, never add them to a number */ : 0, e.y); g.scale.setScalar(s);
+      g.position.set(e.x, 0, e.y); g.scale.setScalar(s);
       if (e.type === 'platform') { // turn the launcher head if the model has one, otherwise the whole turret
         if (g.userData.head) { g.rotation.y = 0; g.userData.head.rotation.y = yawOf(e.h) + Math.PI; } else g.rotation.y = yawOf(e.h) + Math.PI; }
       else {
@@ -225,7 +247,7 @@ export async function createView3D(canvas, base = 'models/') {
       if (!g) { g = makeShip(fr.type, { tint: fr.tint, blue: fr.side === 'accord' }); g.userData.look = look; ships.set(key, g); scene.add(g); }
       const u = g.userData; u.sh = u.sh == null ? fr.h : ease(u.sh, fr.h, 5, dt);
       const s = forward ? (FWD[fr.type] || 50) : size(PX[fr.type] || 50);
-      g.position.set(fr.x, forward ? Math.sin(t * 0.6 + (hash(fr.id) % 628) / 100) * 3 : 0, fr.y); g.scale.setScalar(s);
+      g.position.set(fr.x, 0, fr.y); g.scale.setScalar(s);
       g.rotation.y = yawOf(u.sh);
       for (const gl of u.glows || []) gl.scale.setScalar((fr.v > 2 ? 0.2 : 0.08) * gl.userData.k);
     }

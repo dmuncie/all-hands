@@ -145,7 +145,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
-      label(e.passive ? `${e.scanned ? e.name : 'Contact'} (surrendering)` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
+      label(e.status ? `${e.scanned ? e.name : 'Contact'} (${e.status})` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
       if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }
@@ -157,6 +157,11 @@ export function drawTactical(ctx, W, H, v, opt) {
   for (const f of v.fx || []) {
     if (f.k === 'boom') { const [x, y] = P(f); drawBoom(ctx, x, y, f.big ? (big ? 30 : 20) : (big ? 16 : 11), fxFrac(f), (f.x || 0) % 7, LITE); }
     else if (f.k === 'shield') drawShieldHit(ctx, cx, cy, ship.h, me, f.side, fxFrac(f));
+    else if (f.k === 'jumpout') { // a ship jumping away: a white flash that shrinks to a point
+      const [x, y] = P(f), k = 1 - fxFrac(f), r = (big ? 40 : 24) * (1 - k);
+      ctx.fillStyle = `rgba(220,240,255,${0.85 * (1 - k)})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = `rgba(150,210,255,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.8 + 6, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 }
 
@@ -171,7 +176,7 @@ function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now, o = {}) {
   for (const f of v.friendlies || []) items.push({ o: f, name: f.name, color: '#5cc8ff' });
   for (const e of v.enemies || []) {
     const nm = o.blips ? 'Contact' : o.phone ? (e.scanned ? SHORT[e.type] || 'Contact' : 'Unknown') : e.scanned ? e.name : 'Unknown contact';
-    items.push({ o: e, name: e.passive && !o.blips ? `${nm} (surrendering)` : nm, color: o.blips ? '#c9d4e3' : e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' && !o.blips });
+    items.push({ o: e, name: e.status && !o.blips ? `${nm} (${e.status})` : nm, color: o.blips ? '#c9d4e3' : e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' && !o.blips });
   }
   const m = o.phone ? 14 : 26, top = o.phone ? 14 : 62, inRect = (x, y) => avoid.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10);
   ctx.font = o.phone ? '11px Chakra Petch, sans-serif' : '13px Chakra Petch, sans-serif';
@@ -253,7 +258,7 @@ export function drawForward(ctx, W, H, v, t, part) {
     // and spreads away from the horizon as it gets closer. Only ships drift, slowly, on their own clock.
     const near = 9000 / Math.max(r, 60);
     const elev = kind === 'rock' ? ((Math.abs(Math.sin(o.x * 12.9898 + o.y * 78.233) * 43758.5453) % 1) * 2 - 1) : 0; // -1..1, fixed per rock
-    const drift = kind === 'enemy' ? Math.sin(t * 0.7 + (o.id || 0)) * 4 : 0;
+    const drift = 0; // ships hold their height: no bobbing
     const x = W / 2 + (d / (fov / 2)) * W / 2, y = Math.max(-H, Math.min(2 * H, H / 2 + elev * near * 6 + drift));
     if (kind === 'enemy') {
       const size = Math.max(14, near * ({ destroyer: 3.2, frigate: 2.4, cruiser: 6.5, platform: 3 }[o.type] || 3));
@@ -262,8 +267,14 @@ export function drawForward(ctx, W, H, v, t, part) {
     else drawRelay(ctx, x, y, Math.max(10, near * 3), { t, model: v.relay.model, dockOpen: v.dock && v.dock.allowed });
   }
   }
-  for (const f of v.fx || []) if (f.k === 'beam') {
-    ctx.strokeStyle = '#ff8f8f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(W * 0.3, H); ctx.lineTo(W / 2, H / 2); ctx.moveTo(W * 0.7, H); ctx.lineTo(W / 2, H / 2); ctx.stroke(); ctx.lineWidth = 1;
+  // Without the 3D layer, draw our beam as one line from the bow (bottom centre) to where the target sits on screen.
+  // With it (part 'overlay'), the 3D scene draws the beam itself.
+  if (part !== 'overlay') for (const f of v.fx || []) if (f.k === 'beam') {
+    let d = Math.atan2(f.y2 - ship.y, f.x2 - ship.x) - ship.h;
+    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const tx = W / 2 + (d / (fov / 2)) * W / 2, ty = H / 2;
+    ctx.strokeStyle = 'rgba(255,90,90,0.35)'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(W / 2, H); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.strokeStyle = '#ffd0d0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W / 2, H); ctx.lineTo(tx, ty); ctx.stroke(); ctx.lineWidth = 1;
   }
   ctx.strokeStyle = 'rgba(92,200,255,0.35)'; ctx.beginPath(); ctx.moveTo(W / 2 - 20, H / 2); ctx.lineTo(W / 2 + 20, H / 2); ctx.moveTo(W / 2, H / 2 - 20); ctx.lineTo(W / 2, H / 2 + 20); ctx.stroke();
 }

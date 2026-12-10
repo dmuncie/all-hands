@@ -24,13 +24,13 @@ export default {
     const e = s.enemies.find((x) => x.id === c.enemy && !x.dead);
     if (choice === 'accept') {
       s.stats.surrendered = true; m.warned = true;
-      if (e) { e.held = true; e.passive = true; e.v = 0; s.shuttle = { x: e.x, y: e.y }; }
+      if (e) { e.held = true; e.passive = true; e.surrender = true; e.v = 0; s.shuttle = { x: e.x, y: e.y }; }
       addLog(s, "Their cruiser has powered down. Captain Kesh's shuttle is on its way over");
       outcome(s, c.from, 'Surrender ACCEPTED. Their cruiser has powered down. Captain Kesh is flying over by shuttle to give herself up.');
       flash(s, 'SURRENDER ACCEPTED');
     } else {
       s.stats.surrendered = false;
-      if (e) e.passive = false;
+      if (e) { e.passive = false; e.surrender = false; }
       addLog(s, 'Ironwake captain: "Then we go down fighting!"');
       outcome(s, c.from, c.timedOut ? 'No answer in time. The cruiser opened fire again.' : 'Surrender REFUSED. The cruiser is fighting on.');
       flash(s, c.timedOut ? 'NO ANSWER: THEY OPEN FIRE' : 'SURRENDER REFUSED');
@@ -177,7 +177,7 @@ function arrive(s) {
 
 function offerSurrender(s, hurt) {
   const m = s.mission;
-  m.offered = true; hurt.passive = true;
+  m.offered = true; hurt.passive = true; hurt.surrender = true;
   const stood = s.torps.filter((p) => p.owner === 'ship' && p.target === hurt.id);
   for (const p of stood) p.life = 0;
   if (stood.length) addLog(s, `${stood.length} torpedo${stood.length > 1 ? 'es' : ''} stood down: target is surrendering`);
