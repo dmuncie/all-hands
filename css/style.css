@@ -415,3 +415,8 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .pane.comms.whisper { border-color: #b48cff; box-shadow: 0 0 0 1px #b48cff55; }
 .pane.comms.whisper #c-from { color: #c9a8ff; }
 .pane.comms.whisper .msg { white-space: pre-line; }
+
+.mission-pick { margin-top: 10px; }
+.mission-pick .pick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.mission-pick .pick-grid button { width: 100%; margin: 0; padding: 12px 14px; text-align: left; line-height: 1.3; }
+.mission-pick .pick-grid button span { display: block; font-size: 0.8em; opacity: 0.7; font-weight: 400; }

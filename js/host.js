@@ -45,6 +45,18 @@ export function startHost(app) {
             <p class="small" style="margin:0 0 8px">Bots crew any station nobody picked. Players can join mid-game and take over.</p>
             <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary hidden" id="replay1" style="width:auto;margin-top:18px;padding:16px 24px">Replay Mission 1</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small hidden" id="next-note" style="margin-top:8px"></p>
+            <p style="margin-top:10px"><a href="#" id="pick-toggle" class="small">Practice a mission</a></p>
+            <div id="mission-pick" class="mission-pick hidden">
+              <p class="small">Jump straight into any story branch. Practice runs don't change your campaign.</p>
+              <div class="pick-grid">
+                <button class="secondary" data-pick="mission1">Mission 1: Silent Relay</button>
+                <button class="secondary" data-pick="2a">2a: Bastion Run <span>Kesh surrendered, handed over</span></button>
+                <button class="secondary" data-pick="2a-pod">2a: Bastion Run <span>Kesh from an escape pod, handed over</span></button>
+                <button class="secondary" data-pick="2b">2b: Inspection <span>Kesh surrendered, let go</span></button>
+                <button class="secondary" data-pick="2b-pod">2b: Inspection <span>Kesh from an escape pod, let go</span></button>
+                <button class="secondary" data-pick="2c">2c: Kessa Hope <span>Kesh's cruiser got away</span></button>
+              </div>
+            </div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
           <div class="sc-wrap lobby-sc"><canvas id="lobby-sc"></canvas><div class="sc-labels" id="lobby-labels"></div></div>
@@ -217,8 +229,19 @@ export function startHost(app) {
   renderSlots(); renderCamp();
 
   $('auto').addEventListener('click', () => { autopilotOn = !autopilotOn; renderSlots(); });
-  function launch(mode) {
-    game = newGame(mode, { flags: camp.flags }); ap = createAutopilot(); running = true; startedAt = performance.now();
+  // Practice runs: any mission, with the story flags its branch needs. Nothing they do is saved to the campaign.
+  const PRACTICE = {
+    mission1: { mode: 'mission1', flags: {} },
+    '2a': { mode: 'mission2a', flags: { kesh: 'handover', keshFate: 'prisoner' } },
+    '2a-pod': { mode: 'mission2a', flags: { kesh: 'handover', keshFate: 'pod' } },
+    '2b': { mode: 'mission2b', flags: { kesh: 'release', keshFate: 'prisoner' } },
+    '2b-pod': { mode: 'mission2b', flags: { kesh: 'release', keshFate: 'pod' } },
+    '2c': { mode: 'mission2c', flags: { keshFate: 'escaped' } },
+  };
+  $('pick-toggle').addEventListener('click', (ev) => { ev.preventDefault(); $('mission-pick').classList.toggle('hidden'); });
+  for (const b of document.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { const p = PRACTICE[b.dataset.pick]; launch(p.mode, { practice: true, flags: p.flags }); });
+  function launch(mode, opts = {}) {
+    game = newGame(mode, { flags: opts.flags || camp.flags }); game.practice = !!opts.practice; ap = createAutopilot(); running = true; startedAt = performance.now();
     $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
     hideLobbyShip(); hideLineup();
     broadcastAll({ t: 'start' });
@@ -373,17 +396,21 @@ export function startHost(app) {
     scene.decided = opt; scene.phase = 'decided'; // a short pause on the result before the follow-up hails
     const label = v.opts.find((o) => o.id === opt).label;
     const overruled = byCaptain && crewPick && crewPick !== opt;
-    camp.flags[v.id] = opt;
-    camp.decisions = camp.decisions || [];
-    camp.decisions.push({ id: scene.def.id + ':' + v.id, choice: opt, votes: n, byCaptain: !!byCaptain, overruled: !!overruled, captain: charOf('captain'), at: new Date().toISOString() });
-    campChanged();
+    if (!game.practice) { // practice runs leave the campaign alone
+      camp.flags[v.id] = opt;
+      camp.decisions = camp.decisions || [];
+      camp.decisions.push({ id: scene.def.id + ':' + v.id, choice: opt, votes: n, byCaptain: !!byCaptain, overruled: !!overruled, captain: charOf('captain'), at: new Date().toISOString() });
+      campChanged();
+    }
     $('scene-vote').innerHTML = `<h3>${escapeHtml(v.q)}</h3><p class="decided">${byCaptain ? 'The Captain orders' : 'The crew decides'}: <b>${escapeHtml(label)}</b></p>${overruled ? '<p class="small">The Captain went against the crew.</p>' : ''}`;
     sendScene();
     setTimeout(() => { if (!scene) return; scene.phase = 'after'; scene.lines = (scene.def.after && scene.def.after[opt]) || []; scene.i = 0; if (scene.lines.length) showLine(); else endScene(); }, 3500);
   }
   function endScene() {
-    if (scene && scene.def.fate) camp.flags.keshFate = scene.def.fate;
-    if (scene && scene.def.flags) Object.assign(camp.flags, scene.def.flags); // choices made during the mission
+    if (scene && !game.practice) {
+      if (scene.def.fate) camp.flags.keshFate = scene.def.fate;
+      if (scene.def.flags) Object.assign(camp.flags, scene.def.flags); // choices made during the mission
+    }
     scene = null; Camp.save(camp); game.deb = 'done';
     $('scene').classList.add('hidden'); $('restart').classList.remove('hidden');
     broadcastAll({ t: 'scene', s: null });
@@ -502,7 +529,7 @@ export function startHost(app) {
       if (!deb) game.deb = 'done';
       if (deb) { pendingScene = deb; clearTimeout(sceneTimer); sceneTimer = setTimeout(() => startScene(), 9000); }
       // Service record: every finished mission goes into the campaign (free play doesn't count).
-      if (game.mode !== 'free' && !game.recorded) {
+      if (game.mode !== 'free' && !game.practice && !game.recorded) {
         game.recorded = true;
         const crew = Object.fromEntries(ROLES.map((r) => [r, charOf(r)]).filter(([, id]) => id));
         camp.missions.push({ id: game.mode, result: won ? 'won' : 'lost', at: new Date().toISOString(), secs: Math.round(game.t), hull: Math.round(game.hull),
