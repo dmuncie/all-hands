@@ -1,6 +1,6 @@
 // Mission 1: "Silent Relay". brief -> arrive -> ambush -> surrender (optional) -> rescue -> escape -> won
 // Ends with the debrief vote on Captain Kesh (campaign flag: kesh = 'handover' | 'release').
-import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, lurk, wake, byId, fighting, dockTransfer,
+import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, lurk, wake, byId, byIds, fighting, dockTransfer,
   allowJump, win, spawnEnemy, addLog, startFire, dist, rand } from './kit.js';
 
 const RELAY = { x: 0, y: -2100 }; // 800 past the far edge of the asteroid field: open space to approach and fight
@@ -168,6 +168,7 @@ function arrive(s) {
   // Ambushers wait past the debris, so the fight starts in open space once Helm clears the rocks.
   // A cloaked sentry waits behind the relay and only shows itself once we dock.
   m.ambushers = lurk(s, [{ type: 'frigate', x: -520, y: -1880 }, { type: 'destroyer', x: 300, y: -2380 }, { type: 'frigate', x: 560, y: -1820 }]);
+  for (const e of byIds(s, m.ambushers)) if (e.type === 'destroyer') e.holdAt = 0.4; // Kesh always gets to offer her surrender
   m.platform = spawnEnemy(s, 'platform', { x: 320, y: -2000, dormant: true, cloaked: true }).id;
   m.jumpAllowed = false;
   setBeat(s, 'arrive', 'Reach Kessa Relay through the debris. Science: scan the relay for survivors.');

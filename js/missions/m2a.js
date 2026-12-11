@@ -104,7 +104,9 @@ export default {
         { who: 'ven', text: pod // pulled from an escape pod after her surrender was refused, versus surrendered outright
           ? 'Command would like the statement to describe a dangerous war criminal who was captured, not one who tried to give up. Choose your words carefully.'
           : 'Command would like the statement to describe a dangerous war criminal who was captured, not one who gave up. Choose your words carefully.' },
-        { who: 'kesh', text: 'I ordered my crew to stand down, Captain. I warned you about the Dreadnought. Just tell them what happened.' },
+        { who: 'kesh', text: pod // from the pod she never got to give her warning; she only offered to
+          ? 'I ordered my crew to stand down, Captain. I was trying to warn you about the Dreadnought. Just tell them what happened.'
+          : 'I ordered my crew to stand down, Captain. I warned you about the Dreadnought. Just tell them what happened.' },
       ],
       vote: { id: 'testimony', q: 'What does the captain tell the tribunal?', fallback: 'honest',
         opts: [{ id: 'honest', label: 'The truth: she surrendered and warned us' }, { id: 'command', label: 'What Command wants: a captured war criminal' }] },

@@ -292,6 +292,11 @@ export function damageEnemy(s, e, dmg, byFriend = false) {
     e.shield = 0; e.hull = Math.max(1, Math.min(e.hull, Math.round(e.maxHull * e.escapeAt)));
     e.fleeing = true; e.escapes = true; e.lastHit = s.t; return;
   }
+  // holdAt (a hull fraction, once): the hit that would take a ship below it leaves it at exactly that point instead,
+  // so a scripted moment there (Kesh offering to surrender at 40%) can't be skipped by one big volley.
+  if (e.holdAt && e.hull - Math.max(0, dmg - e.shield) < e.maxHull * e.holdAt) {
+    e.shield = 0; e.hull = Math.max(1, Math.min(e.hull, Math.round(e.maxHull * e.holdAt))); e.holdAt = null; e.lastHit = s.t; return;
+  }
   e.lastHit = s.t;
   if (e.dormant) { e.dormant = false; e.hidden = false; }
   const absorbed = Math.min(e.shield, dmg);
