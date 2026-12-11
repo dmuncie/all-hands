@@ -96,7 +96,7 @@ export function damageFriendly(s, f, dmg) {
   f.shield -= absorbed; f.hull -= dmg - absorbed;
   if (f.hull <= 0 && !f.dead) {
     f.dead = true; f.hull = 0;
-    s.fx.push({ k: 'boom', x: f.x, y: f.y, until: s.t + 1.2, d: 1.2, big: true });
+    explode(s, f, 'f:' + f.id);
     addLog(s, `${f.name} destroyed!`);
     if (s.sci.scan === f.id) s.sci.scan = null;
   }
@@ -304,7 +304,7 @@ export function damageEnemy(s, e, dmg, byFriend = false) {
   e.shield -= absorbed; e.hull -= dmg - absorbed;
   if (e.hull <= 0) {
     e.dead = true; e.respawnAt = s.t + 8; if (!byFriend) { if (e.type === 'pod') s.stats.podKills = (s.stats.podKills || 0) + 1; else s.stats.kills++; }
-    s.fx.push({ k: 'boom', x: e.x, y: e.y, until: s.t + 1.2, d: 1.2, big: true });
+    explode(s, e, e.id);
     addLog(s, e.name + ' destroyed');
     if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
     if (s.sci.scan === e.id) s.sci.scan = null;
@@ -500,11 +500,16 @@ export function step(s, dt) {
     if (e.dead || e.dormant) continue;
     const T = TYPES[e.type];
     if (e.fleeing) {
-      const a = bearing(ship, e); e.h = a; e.x += Math.cos(a) * 90 * dt; e.y += Math.sin(a) * 90 * dt;
       if (e.fleeAt == null) e.fleeAt = s.t;
-      if (e.escapes && s.t - e.fleeAt > 7) { // story characters jump out rather than limping off-screen
+      // Story characters jump out rather than limping off-screen: 5.5 s running, then the drive spools for
+      // 1.4 s (the ship glows and stretches, speeding up), then it's gone in a streak of light.
+      const spool = e.escapes && s.t - e.fleeAt > 5.5 ? Math.min(1, (s.t - e.fleeAt - 5.5) / 1.4) : 0;
+      const turn = clamp(angDiff(e.h, bearing(ship, e)), -1.2 * dt, 1.2 * dt); e.h += spool ? 0 : turn;
+      const v = 90 * (1 + spool * spool * 5); e.x += Math.cos(e.h) * v * dt; e.y += Math.sin(e.h) * v * dt;
+      e.jumping = spool;
+      if (spool >= 1) {
         e.dead = true; e.respawnAt = Infinity; e.escaped = true;
-        s.fx.push({ k: 'jumpout', x: e.x, y: e.y, until: s.t + 1, d: 1 }); addLog(s, `${e.name} jumped away`);
+        s.fx.push({ k: 'jumpout', x: e.x, y: e.y, h: e.h, type: e.type, eid: e.id, until: s.t + 1.1, d: 1.1 }); addLog(s, `${e.name} jumped away`);
       } else if (dist(ship, e) > 1800) { e.dead = true; e.respawnAt = Infinity; e.escaped = true; addLog(s, `${e.name} has left sensor range`); }
       continue;
     }
@@ -599,6 +604,7 @@ export function step(s, dt) {
   }
   s.torps = s.torps.filter((p) => p.life > 0);
   s.fx = s.fx.filter((x) => x.until > s.t);
+  for (const f of s.fx) if (!f.id) f.id = (s.fxSeq = (s.fxSeq || 0) + 1);
 
   if (s.mission) missionStep(s, dt);
 }
@@ -623,7 +629,7 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, jumping: e.jumping ? r1(e.jumping) : 0, arrive: e.arriveAt != null && s.t - e.arriveAt < 0.9 ? r1((s.t - e.arriveAt) / 0.9) : 1, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
@@ -755,4 +761,26 @@ function collide(s) {
       addLog(s, `Collision with ${other.station ? s.relay.name : other.o.name}!`);
     }
   }
+}
+
+// ---- explosions and jumps
+
+// A ship blown apart. Big ships go in stages: a chain of smaller blasts across the hull, then the main one.
+// eid: the ship's id on the 3D layer, so its model can tumble apart under the blast.
+function explode(s, o, eid) {
+  const r = bodyR(o), big = o.type === 'cruiser';
+  const base = { type: o.type, h: o.h || 0, eid, r };
+  if (big) {
+    for (let i = 0; i < 4; i++) {
+      const a = rand(0, Math.PI * 2), d = rand(0.3, 0.9) * r, wait = 0.15 + i * 0.28;
+      s.fx.push({ k: 'boom', x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d, r: r * 0.45, small: true, wait, until: s.t + wait + 0.7, d: 0.7 });
+    }
+    s.fx.push({ k: 'boom', x: o.x, y: o.y, ...base, big: true, wait: 1.25, until: s.t + 1.25 + 2.2, d: 2.2 });
+  } else s.fx.push({ k: 'boom', x: o.x, y: o.y, ...base, big: true, wait: 0, until: s.t + 1.9, d: 1.9 });
+}
+
+// A ship arriving by jump drive: a streak of light that snaps into the ship. Use for anything that "jumps in".
+export function jumpIn(s, e) {
+  e.arriveAt = s.t;
+  s.fx.push({ k: 'jumpin', x: e.x, y: e.y, h: e.h || 0, type: e.type, until: s.t + 1, d: 1 });
 }

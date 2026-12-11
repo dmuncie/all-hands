@@ -1,5 +1,6 @@
 // Mission 1: "Silent Relay". brief -> arrive -> ambush -> surrender (optional) -> rescue -> escape -> won
 // Ends with the debrief vote on Captain Kesh (campaign flag: kesh = 'handover' | 'release').
+import { jumpIn } from './kit.js';
 import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, lurk, wake, byId, byIds, fighting, dockTransfer,
   allowJump, win, spawnEnemy, addLog, startFire, dist, rand } from './kit.js';
 
@@ -215,7 +216,8 @@ function startEscape(s) {
   const m = s.mission;
   allowJump(s, { scramble: m.warned ? 0 : 20 });
   const a = Math.random() * Math.PI * 2;
-  spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 1150, y: s.ship.y + Math.sin(a) * 1150 });
+  const dn = spawnEnemy(s, 'cruiser', { x: s.ship.x + Math.cos(a) * 1150, y: s.ship.y + Math.sin(a) * 1150 });
+  dn.h = a + Math.PI; jumpIn(s, dn); // arrives pointed at us
   alarmAll(s, 'DREADNOUGHT INCOMING');
   addLog(s, m.warned ? 'The Ironwake captain was right. Their Dreadnought just jumped in!' : 'Jump signature detected. Something big is here!');
   setBeat(s, 'escape', "Get out! Plot a jump and go. Don't fight the Dreadnought.");

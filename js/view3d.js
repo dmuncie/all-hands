@@ -86,6 +86,31 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// Procedural textures for explosions and jumps (no image files needed).
+function fireTexture() { // a hot, slightly lumpy bloom
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.65, 'rgba(255,255,255,0.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  x.globalCompositeOperation = 'destination-out'; // bite a few soft holes so overlapping blooms look billowy, not like discs
+  for (let i = 0; i < 14; i++) { const a = i * 2.39, d = 22 + (i * 7) % 30, r = 8 + (i * 5) % 12; const g = x.createRadialGradient(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 0, 64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r);
+    g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
+  return new THREE.CanvasTexture(c);
+}
+function smokeTexture() { // a soft grey puff with uneven edges
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  for (let i = 0; i < 9; i++) { const a = i * 2.1, d = i ? 18 + (i * 9) % 20 : 0, r = 30 + (i * 13) % 22, cx = 64 + Math.cos(a) * d, cy = 64 + Math.sin(a) * d;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
+  return new THREE.CanvasTexture(c);
+}
+function ringTexture() { // a thin bright ring that fades to both sides
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.78, 'rgba(255,255,255,0)'); gr.addColorStop(0.9, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
 export async function createView3D(canvas, base = 'models/') {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -161,6 +186,130 @@ export async function createView3D(canvas, base = 'models/') {
     const glow = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     core.scale.set(0.22, 0.22, 1); glow.scale.set(0.75, 0.75, 1); g.add(glow, core); g.visible = false; scene.add(g); return g;
   });
+  // ---- explosions and jumps (both main-screen views draw these here; the 2D layer skips them)
+  const fireTex = fireTexture(), smokeTex = smokeTexture(), ringTex = ringTexture();
+  const chunkGeo = new THREE.IcosahedronGeometry(1, 0), planeGeo = new THREE.PlaneGeometry(1, 1);
+  // Two flash lights live in the scene all the time (adding lights mid-game forces every material to recompile).
+  const flashLights = [0, 1].map(() => { const l = new THREE.PointLight(0xffa050, 0, 1, 1); scene.add(l); return { l, busy: 0 }; });
+  const effects = [], fxDone = new Set();
+  const R01 = (seed) => { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+  const ease3 = (x) => 1 - (1 - x) ** 3, c01 = (x) => Math.max(0, Math.min(1, x));
+  const sprite = (tex, color, additive = true) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, fog: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }));
+  const ring = (color) => { const m = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: ringTex, color, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); return m; };
+  const HOT = new THREE.Color(1, 0.96, 0.82), FIRE = new THREE.Color(1, 0.48, 0.12), EMBER = new THREE.Color(0.45, 0.07, 0.02);
+  // the ship radius (world units) this view draws a type at, which sets how big its explosion or jump is
+  // big ships get bigger blasts, but less than in proportion (a Dreadnought's would otherwise fill the screen)
+  const radiusOf = (type, forward, size) => forward ? 41 * ((FWD[type] || 40) / 55) ** 0.6 : size(45 * ((PX[type] || 50) / 60) ** 0.6);
+
+  function spawnBoom(f, t, forward, size) {
+    const rr = R01((f.id || 1) * 7919), small = !!f.small || !f.type, g = new THREE.Group(), parts = [];
+    g.position.set(f.x, 0, f.y); scene.add(g);
+    const fx = { g, parts, start: t + (f.wait || 0), dur: f.d || 1.5, end: t + (f.wait || 0) + (f.d || 1.5), small,
+      R: () => (f.type ? radiusOf(f.type, forward, size) : forward ? 9 : size(14)) * (f.r && f.small ? 0.9 : 1) };
+    if (f.small && f.r) fx.R = (fw, sz) => radiusOf('cruiser', fw, sz) * 0.4; // a secondary blast on a big hull
+    // the wreck: the ship's own model tumbles and drifts under the blast until the fireball swallows it
+    const wreck = f.eid != null && ships.get(f.eid);
+    if (wreck) { ships.delete(f.eid); fx.wreck = wreck; fx.wreckSpin = new THREE.Vector3(rr() - 0.5, rr() - 0.5, rr() - 0.5).normalize(); fx.wreckGone = fx.start + fx.dur * 0.3; fx.end = Math.max(fx.end, fx.wreckGone); }
+    const add = (o, upd) => { g.add(o); parts.push({ o, upd }); };
+    // smoke (normal blend, behind the fire)
+    if (!small) for (let i = 0; i < 7; i++) {
+      const dir = new THREE.Vector3(rr() - 0.5, (rr() - 0.5) * 0.6, rr() - 0.5).normalize(), sz = 0.8 + rr() * 0.8, spin = (rr() - 0.5) * 1.5;
+      const s = sprite(smokeTex, 0x3a3540, false); s.renderOrder = 1;
+      add(s, (a) => { const k = Math.sin(Math.PI * c01(a * 1.05)); s.material.opacity = 0.6 * k; s.material.rotation = spin * a;
+        s.position.copy(dir).multiplyScalar(0.3 + 0.9 * a); s.scale.setScalar(sz * (1 + 1.7 * a)); });
+    }
+    // fireballs
+    for (let i = 0; i < (small ? 4 : 9); i++) {
+      const dir = new THREE.Vector3(rr() - 0.5, (rr() - 0.5) * 0.7, rr() - 0.5).normalize(), off = i ? rr() * 0.55 : 0, sz = 0.6 + rr() * 0.8, life = 0.45 + rr() * 0.4, spin = (rr() - 0.5) * 2;
+      const s = sprite(fireTex, 0xffffff); s.renderOrder = 2; const c = new THREE.Color();
+      add(s, (a) => { const l = c01(1 - a / life); s.visible = l > 0; if (!l) return;
+        c.copy(HOT).lerp(FIRE, c01(a * 7)).lerp(EMBER, c01(a * 2.2 - 0.35)); s.material.color.copy(c); s.material.opacity = 0.55 * Math.min(1, l * 1.6); s.material.rotation = spin * a;
+        s.position.copy(dir).multiplyScalar(off * (0.4 + a * 1.4)); s.scale.setScalar(sz * (0.9 + 2.6 * Math.sqrt(a)) * (small ? 0.85 : 1)); });
+    }
+    // sparks
+    for (let i = 0; i < (small ? 8 : 20); i++) {
+      const dir = new THREE.Vector3(rr() - 0.5, (rr() - 0.5) * 0.5, rr() - 0.5).normalize(), sp = (small ? 1.6 : 3.4) * (0.4 + rr());
+      const s = sprite(glowTex, 0xffd890); s.renderOrder = 3;
+      add(s, (a) => { const l = c01(1 - a / 0.6); s.visible = l > 0; s.material.opacity = l; s.position.copy(dir).multiplyScalar(sp * ease3(c01(a / 0.6))); s.scale.setScalar(0.12 + 0.12 * l); });
+    }
+    // shockwave ring (flat on the plane from above; turned to face the camera in the forward view)
+    const rg = ring(0xffd2a0); rg.renderOrder = 3; rg.userData.faceCam = true;
+    add(rg, (a) => { const k = c01(a / (small ? 0.35 : 0.55)); rg.visible = k < 1; rg.material.opacity = 0.85 * (1 - k); rg.scale.setScalar(0.6 + (small ? 3 : 7.5) * ease3(k)); });
+    // white-hot flash
+    const fl = sprite(fireTex, 0xffffff); fl.renderOrder = 4;
+    add(fl, (a) => { const k = c01(a / 0.14); fl.visible = k < 1; fl.material.opacity = 0.9 * (1 - k); fl.scale.setScalar((small ? 1.4 : 2.6) * (0.6 + 1.4 * k)); });
+    // hull chunks, glowing hot and cooling as they tumble away
+    if (!small) {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.8, metalness: 0.4, emissive: 0xff7a30, emissiveIntensity: 2.5 }); fx.mats = [mat];
+      for (let i = 0; i < 12; i++) {
+        const dir = new THREE.Vector3(rr() - 0.5, (rr() - 0.5) * 0.6, rr() - 0.5).normalize(), sp = 1.2 + rr() * 2.8, sz = 0.06 + rr() * 0.12, ax = new THREE.Vector3(rr() - 0.5, rr() - 0.5, rr() - 0.5).normalize(), spin = 4 + rr() * 8;
+        const m = new THREE.Mesh(chunkGeo, mat); m.scale.set(sz, sz * 0.6, sz * 1.4);
+        add(m, (a) => { m.position.copy(dir).multiplyScalar(sp * ease3(a)); m.quaternion.setFromAxisAngle(ax, spin * a); m.visible = a < 0.95; });
+      }
+      fx.matUpd = (a) => { mat.emissiveIntensity = 2.5 * c01(1 - a * 2.2); mat.opacity = 1; };
+    }
+    fx.light = !small && flashLights.find((L) => L.busy < t);
+    if (fx.light) fx.light.busy = fx.end;
+    fx.kind = 'boom'; effects.push(fx);
+  }
+
+  function spawnJump(f, t, out) {
+    const g = new THREE.Group(), parts = []; g.position.set(f.x, 0, f.y); g.rotation.y = yawOf(f.h || 0) + (out ? 0 : Math.PI); scene.add(g);
+    const fx = { g, parts, start: t, dur: f.d || 1, end: t + (f.d || 1), kind: 'jump', type: f.type };
+    const add = (o, upd) => { g.add(o); parts.push({ o, upd }); };
+    // the streak: a long line of light flung ahead (leaving) or collapsing in from behind (arriving)
+    const core = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    add(glow, (a) => { const k = out ? c01(a / 0.5) : c01(a / 0.4), L = out ? 26 * ease3(Math.min(1, k * 2.5)) : 26 * (1 - ease3(k)); glow.visible = k < 1 && L > 0.01; glow.material.opacity = 0.5 * (1 - k); glow.scale.set(0.35 * (1 - k) + 0.05, 0.35 * (1 - k) + 0.05, Math.max(0.01, L)); });
+    add(core, (a) => { const k = out ? c01(a / 0.5) : c01(a / 0.4), L = out ? 26 * ease3(Math.min(1, k * 2.5)) : 26 * (1 - ease3(k)); core.visible = k < 1 && L > 0.01; core.material.opacity = 1 - k; core.scale.set(0.09 * (1 - k) + 0.02, 0.09 * (1 - k) + 0.02, Math.max(0.01, L)); });
+    // flash and a ring of blue light where the ship leaves (or arrives)
+    const peak = out ? 0.05 : 0.38;
+    const fl = sprite(glowTex, 0xcfe6ff); fl.renderOrder = 4;
+    add(fl, (a) => { const k = c01(1 - Math.abs(a - peak) / 0.3); fl.visible = k > 0; fl.material.opacity = k; fl.scale.setScalar(3.5 * k + 0.5); });
+    const rg = ring(0x78bcff); rg.userData.faceCam = true;
+    add(rg, (a) => { const k = c01((a - (out ? 0 : 0.35)) / 0.6); rg.visible = k > 0 && k < 1; rg.material.opacity = 0.8 * (1 - k); rg.scale.setScalar(1 + 6 * ease3(k)); });
+    effects.push(fx);
+  }
+
+  // Start effects the first time they show up, then animate each on this screen's clock.
+  function updateEffects(v, t, forward, size, cam) {
+    for (const f of v.fx || []) {
+      if (f.id == null || fxDone.has(f.id)) continue;
+      if (f.k === 'boom') { fxDone.add(f.id); spawnBoom(f, t, forward, size); }
+      else if (f.k === 'jumpout' || f.k === 'jumpin') { fxDone.add(f.id); spawnJump(f, t, f.k === 'jumpout'); }
+    }
+    if (fxDone.size > 500) { const keep = [...fxDone].slice(-200); fxDone.clear(); keep.forEach((x) => fxDone.add(x)); }
+    for (let i = effects.length - 1; i >= 0; i--) {
+      const fx = effects[i], a = (t - fx.start) / fx.dur;
+      const R = fx.kind === 'boom' ? fx.R(forward, size) : radiusOf(fx.type, forward, size);
+      if (fx.wreck) { // tumbling wreck: spins, drifts and shrinks a little, gone when the fireball peaks
+        const w = fx.wreck, age = t - (fx.wreckAt == null ? (fx.wreckAt = t) : fx.wreckAt);
+        w.visible = t < fx.wreckGone; w.children[0].quaternion.setFromAxisAngle(fx.wreckSpin, age * 1.6); w.scale.multiplyScalar(1 - 0.25 * Math.min(1, age) * 0.02);
+        for (const gl of w.userData.glows || []) gl.visible = false;
+        if (t >= fx.wreckGone && w.parent) { scene.remove(w); fx.wreck = null; }
+      }
+      fx.g.visible = a >= 0; fx.g.scale.setScalar(R);
+      if (a >= 0) {
+        const aa = Math.min(1, a);
+        for (const p of fx.parts) {
+          p.upd(aa);
+          if (p.o.userData.faceCam) { if (forward) p.o.quaternion.copy(cam.quaternion); else p.o.rotation.set(-Math.PI / 2, 0, 0); if (forward) p.o.parent.updateMatrixWorld(); }
+        }
+        if (fx.matUpd) fx.matUpd(aa);
+        if (fx.light) { const L = fx.light.l, k = aa < 0.1 ? aa / 0.1 : Math.max(0, 1 - (aa - 0.1) / 0.5);
+          L.position.set(fx.g.position.x, forward ? R * 0.5 : R * 2.5, fx.g.position.z); L.distance = R * 14; L.intensity = (forward ? 6 : 10) * k * R; }
+      }
+      if (t > fx.end) {
+        scene.remove(fx.g);
+        fx.g.traverse((o) => { if (o.material && o.material !== (fx.mats || [])[0]) o.material.dispose(); });
+        (fx.mats || []).forEach((m) => m.dispose());
+        if (fx.light) { fx.light.l.intensity = 0; fx.light.busy = 0; }
+        if (fx.wreck && fx.wreck.parent) scene.remove(fx.wreck);
+        effects.splice(i, 1);
+      }
+    }
+  }
   let player = null, relay = null;
   const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 4000);
@@ -234,6 +383,11 @@ export async function createView3D(canvas, base = 'models/') {
         if (g.userData.head) { g.rotation.y = 0; g.userData.head.rotation.y = yawOf(e.h) + Math.PI; } else g.rotation.y = yawOf(e.h) + Math.PI; }
       else {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
+        // jump drive: stretch along the bow and glow blue while spooling up (leaving) or snapping in (arriving)
+        { const jp = e.jumping || 0, ap = e.arrive == null ? 1 : e.arrive, k = jp > 0 ? jp * jp : (1 - ap) ** 2;
+          g.children[0].scale.set(1 - 0.35 * k, 1 - 0.35 * k, 1 + 4 * k);
+          if (k > 0 && !u.jumpGlow) { u.jumpGlow = sprite(glowTex, 0x9fd4ff); g.add(u.jumpGlow); }
+          if (u.jumpGlow) { u.jumpGlow.visible = k > 0.001; u.jumpGlow.material.opacity = Math.min(1, Math.max(jp, 1 - ap) * 1.2); u.jumpGlow.scale.setScalar(1.2 + 2.5 * k); } }
         for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);
       }
     }
@@ -251,6 +405,7 @@ export async function createView3D(canvas, base = 'models/') {
       g.rotation.y = yawOf(u.sh);
       for (const gl of u.glows || []) gl.scale.setScalar((fr.v > 2 ? 0.2 : 0.08) * gl.userData.k);
     }
+    for (const f of v.fx || []) if (f.k === 'boom' && f.eid != null && f.id != null && !fxDone.has(f.id)) { fxDone.add(f.id); spawnBoom(f, t, forward, size); } // wrecks before removal
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
 
     // debris
@@ -283,6 +438,7 @@ export async function createView3D(canvas, base = 'models/') {
     }
     key.target.position.set(ship.x, 0, ship.y); key.position.set(ship.x - 1000, 2200, ship.y - 800);
     rim.target.position.set(ship.x, 0, ship.y); rim.position.set(ship.x + 1000, 600, ship.y + 1200);
+    updateEffects(v, t, forward, size, cam);
     renderer.render(scene, cam);
     // Test probe: on-screen position of each enemy per frame (window.__probe = [] to turn on).
     if (window.__probe && forward) {

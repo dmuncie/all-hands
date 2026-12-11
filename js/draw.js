@@ -1,6 +1,22 @@
 // Canvas drawing shared by the main screen and the phone screens.
 import { torpEta } from './sim.js';
-import { drawPlayer, drawEnemy, drawFriendly, drawRelay, drawDebris, drawBoom, drawShieldHit } from './sprites.js';
+import { drawPlayer, drawEnemy, drawFriendly, drawRelay, drawDebris, drawBoom, drawShieldHit, drawExplosion, drawJump } from './sprites.js';
+
+// Effects run on this screen's own clock from the moment it first sees them (by id), so they animate smoothly
+// on phones too, whose snapshots don't carry the sim's timers. wait: a delayed start (chain explosions).
+const fxSeen = new Map();
+function fxAge(f, now) {
+  if (f.id == null || !f.d) return null;
+  let t0 = fxSeen.get(f.id);
+  if (t0 == null) {
+    t0 = now; fxSeen.set(f.id, t0);
+    if (fxSeen.size > 300) for (const [k, v] of fxSeen) if (now - v > 20) fxSeen.delete(k);
+  }
+  const age = (now - t0 - (f.wait || 0)) / f.d;
+  return age < 0 || age > 1 ? null : age;
+}
+// on-screen size of each ship type on the 2D views (matches the sprite sizes below)
+const PX2D = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30, corvette: 30, gunboat: 38, freighter: 32, player: 48 };
 
 const STARS = (() => {
   let seed = 7;
@@ -142,7 +158,17 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
     if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
     const size = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30 }[e.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1); // the traced hulls are slim, so phones draw them a bit larger; rings and labels match the 3D models
-    if (!D3) drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
+    if (!D3) {
+      // jump drive: stretched along its heading and glowing blue as it spools up (leaving) or snaps in (arriving)
+      const jp = e.jumping || 0, ap = e.arrive == null ? 1 : e.arrive;
+      if (jp > 0 || ap < 1) {
+        const k = jp > 0 ? jp * jp : (1 - ap) ** 2;
+        ctx.save(); ctx.translate(x, y);
+        if (!LITE) { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size * (0.6 + k)); g.addColorStop(0, `rgba(160,210,255,${0.6 * Math.max(jp, 1 - ap)})`); g.addColorStop(1, 'rgba(60,130,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, size * (0.6 + k), 0, Math.PI * 2); ctx.fill(); }
+        ctx.rotate(e.h); ctx.scale(1 + 3 * k, 1 - 0.35 * k); ctx.rotate(-e.h); ctx.globalAlpha = ap < 1 ? Math.max(0.15, ap) : 1;
+        drawEnemy(ctx, 0, 0, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive }); ctx.restore();
+      } else drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
+    }
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
       label(e.status ? `${e.scanned ? e.name : 'Contact'} (${e.status})` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
@@ -155,12 +181,19 @@ export function drawTactical(ctx, W, H, v, opt) {
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
   // effects on top: explosions and shield hits
   for (const f of v.fx || []) {
-    if (f.k === 'boom') { const [x, y] = P(f); drawBoom(ctx, x, y, f.big ? (big ? 30 : 20) : (big ? 16 : 11), fxFrac(f), (f.x || 0) % 7, LITE); }
+    if (f.k === 'boom') { // ships blowing up and torpedo hits; with the 3D layer on, it draws these itself
+      if (D3) continue;
+      const age = fxAge(f, now); if (age == null) continue;
+      const [x, y] = P(f), shipR = (PX2D[f.type] || 30) * (big ? 1.3 : 0.8) * 0.5;
+      const R = f.small ? (f.r ? PX2D.cruiser * (big ? 1.3 : 0.8) * 0.22 : (big ? 11 : 8)) : shipR;
+      drawExplosion(ctx, x, y, R, age, (f.id || 1) * 1.7, { small: !!f.small || !f.type, lite: LITE });
+    }
     else if (f.k === 'shield') drawShieldHit(ctx, cx, cy, ship.h, me, f.side, fxFrac(f));
-    else if (f.k === 'jumpout') { // a ship jumping away: a white flash that shrinks to a point
-      const [x, y] = P(f), k = 1 - fxFrac(f), r = (big ? 40 : 24) * (1 - k);
-      ctx.fillStyle = `rgba(220,240,255,${0.85 * (1 - k)})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = `rgba(150,210,255,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.8 + 6, 0, Math.PI * 2); ctx.stroke();
+    else if (f.k === 'jumpout' || f.k === 'jumpin') { // jump drive: a streak of light leaving, or collapsing into an arrival
+      if (D3) continue;
+      const age = fxAge(f, now); if (age == null) continue;
+      const [x, y] = P(f);
+      drawJump(ctx, x, y, f.h || 0, (PX2D[f.type] || 30) * (big ? 1.3 : 0.8) * 0.5, age, f.k === 'jumpout', LITE);
     }
   }
 }

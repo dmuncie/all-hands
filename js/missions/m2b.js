@@ -5,7 +5,7 @@
 //   cover:  the freighter slips away, then Varrek's frigates go for Ven's corvette anyway. Protect it.
 // Debrief vote: tell Ven the truth about the shuttle, or stick to the story (flag shuttleTruth).
 import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, byIds,
-  win, lose, addLog, dist, spawnEnemy, spawnFriendly, liveFriendly, addSite, whisper } from './kit.js';
+  win, lose, addLog, dist, spawnEnemy, spawnFriendly, liveFriendly, addSite, whisper, jumpIn } from './kit.js';
 
 const WARDEN_AT = { x: 230, y: -250 };
 const HAULER_AT = { x: 1450, y: -1250 };
@@ -199,7 +199,7 @@ function raid(s, why) {
   const m = s.mission, w = liveFriendly(s, m.warden);
   const near = why === 'cover' && w ? w : liveFriendly(s, m.hauler) || HAULER_AT;
   const spots = [[-1000, -700], [950, -750], [100, 1100]]; // jump in well clear, then close in
-  m.foes = spots.map(([dx, dy]) => spawnEnemy(s, 'frigate', { x: near.x + dx, y: near.y + dy }).id);
+  m.foes = spots.map(([dx, dy]) => { const e = spawnEnemy(s, 'frigate', { x: near.x + dx, y: near.y + dy }); e.h = Math.atan2(-dy, -dx); jumpIn(s, e); return e.id; });
   if (why === 'cover') for (const e of byIds(s, m.foes)) e.target = m.warden;
   else { const h = liveFriendly(s, m.hauler); if (h) h.route = [{ x: HAULER_AT.x + 1600, y: HAULER_AT.y - 300 }]; }
   alarmAll(s, 'IRONWAKE FRIGATES', 'Look at the main screen');

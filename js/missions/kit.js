@@ -85,7 +85,7 @@ export function lose(s, logText) {
 }
 
 // ---- friendly ships and boarders
-export { spawnFriendly, liveFriendly, damageFriendly, addSite, whisper } from '../sim.js';
+export { spawnFriendly, liveFriendly, damageFriendly, addSite, whisper, jumpIn } from '../sim.js';
 // Boarding shuttles from an enemy ship, aimed at us (or a friendly ship's id). Tactical can lock and beam them.
 export function launchPods(s, from, count = 1, target = null) {
   const ids = [];

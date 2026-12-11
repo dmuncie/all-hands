@@ -3,7 +3,7 @@
 // shuttles at the freighter. Her hail: stand and fight, or plead for the civilians (flag plea).
 // Debrief vote: hunt Kesh down as ordered, or quietly warn her off (flag keshDebt = 'hunt' | 'warn').
 import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, byId, byIds,
-  win, lose, addLog, dist, spawnEnemy, spawnFriendly, liveFriendly, launchPods } from './kit.js';
+  win, lose, addLog, dist, spawnEnemy, spawnFriendly, liveFriendly, launchPods, jumpIn } from './kit.js';
 
 const BASTION = { x: 0, y: -3000 };
 const SAFE_R = 420; // the freighter is safe once it's this close to Bastion's center (inside the station's shields)
@@ -135,6 +135,7 @@ function raid(s) {
   const at = (dx, dy) => ({ x: hope.x + dx, y: hope.y + dy });
   const k = spawnEnemy(s, 'destroyer', { ...at(-1100, -600), name: "Kesh's Cruiser" });
   const f1 = spawnEnemy(s, 'frigate', at(1050, -800)), f2 = spawnEnemy(s, 'frigate', at(-700, -1150));
+  for (const e of [k, f1, f2]) { e.h = Math.atan2(hope.y - e.y, hope.x - e.x); jumpIn(s, e); }
   for (const e of [k, f1, f2]) e.passive = true;
   k.target = m.hope; f1.target = m.hope; // the second frigate comes for us
   m.kesh = k.id; m.foes = [k.id, f1.id, f2.id];

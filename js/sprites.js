@@ -163,3 +163,99 @@ export function drawBoom(ctx, x, y, size, frac, seed = 0, lite = false) {
   for (let k = 0; k < 10; k++) { const a = k * 2.4 + seed, dd = size * (0.4 + 1.8 * age) * (0.6 + 0.4 * Math.sin(k * 7 + seed)); ctx.fillRect(Math.cos(a) * dd, Math.sin(a) * dd, 2, 2); }
   ctx.restore();
 }
+
+// ---- explosions and jumps (2D: phones, and the main screen when it has no 3D layer)
+const ease3 = (t) => 1 - (1 - t) ** 3;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+function rnd(seed, i) { const v = Math.sin(seed * 91.7 + i * 12.9898) * 43758.5453; return v - Math.floor(v); }
+
+// A ship blowing apart. R: the ship's radius in pixels. age: 0 (now) to 1 (gone). o.small: a torpedo hit or a
+// secondary blast (no debris, short smoke). o.lite: phones, no gradients.
+export function drawExplosion(ctx, x, y, R, age, seed = 1, o = {}) {
+  if (age < 0 || age > 1) return;
+  const lite = !!o.lite, small = !!o.small;
+  ctx.save(); ctx.translate(x, y);
+  // smoke: dark puffs that swell and linger after the fire is gone
+  if (!small) for (let i = 0; i < 6; i++) {
+    const a = rnd(seed, i) * Math.PI * 2, d = R * (0.2 + 0.6 * rnd(seed, i + 10)) * (0.4 + age);
+    const r = R * (0.4 + 1.1 * age) * (0.7 + 0.5 * rnd(seed, i + 20)), al = 0.5 * Math.sin(Math.PI * clamp01(age * 1.1)) * (0.6 + 0.4 * rnd(seed, i + 30));
+    const px = Math.cos(a) * d, py = Math.sin(a) * d;
+    if (lite) { ctx.fillStyle = `rgba(55,52,58,${al * 0.7})`; }
+    else { const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, `rgba(70,64,70,${al})`); g.addColorStop(1, 'rgba(40,38,44,0)'); ctx.fillStyle = g; }
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  // shockwave: a thin bright ring racing outward
+  const sw = clamp01(age / (small ? 0.35 : 0.55));
+  if (sw < 1) {
+    ctx.strokeStyle = `rgba(255,214,160,${0.75 * (1 - sw)})`; ctx.lineWidth = Math.max(1, R * (small ? 0.08 : 0.14) * (1 - sw));
+    ctx.beginPath(); ctx.arc(0, 0, R * (0.3 + (small ? 1.6 : 3.4) * ease3(sw)), 0, Math.PI * 2); ctx.stroke();
+  }
+  // fireballs: overlapping blooms that go white-hot to orange to deep red, then fade
+  const n = small ? 3 : 7;
+  for (let i = 0; i < n; i++) {
+    const life = clamp01(1 - age / (0.45 + 0.35 * rnd(seed, i + 50)));
+    if (life <= 0) continue;
+    const a = rnd(seed, i) * Math.PI * 2 + 1.3, off = (i ? R * 0.5 * rnd(seed, i + 30) * (0.3 + age) : 0);
+    const r = R * (0.3 + 0.5 * rnd(seed, i + 40)) * (0.6 + 1.3 * Math.sqrt(age)) * (small ? 0.8 : 1);
+    const px = Math.cos(a) * off, py = Math.sin(a) * off, hot = clamp01(1 - age * 2.2);
+    if (lite) { ctx.fillStyle = `rgba(255,${Math.round(110 + 120 * hot)},${Math.round(40 + 120 * hot)},${0.8 * life})`; }
+    else {
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(255,${Math.round(200 + 50 * hot)},${Math.round(120 + 110 * hot)},${life})`);
+      g.addColorStop(0.45, `rgba(255,${Math.round(110 + 60 * hot)},40,${0.8 * life})`);
+      g.addColorStop(1, 'rgba(140,25,10,0)');
+      ctx.fillStyle = g;
+    }
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // sparks: thin streaks thrown out fast
+  const sp = clamp01(age / 0.55);
+  if (sp < 1) for (let i = 0; i < (small ? 6 : 14); i++) {
+    const a = rnd(seed, i + 60) * Math.PI * 2, d = R * (0.4 + (small ? 1.6 : 3.2) * rnd(seed, i + 70)) * ease3(sp), L = R * 0.35 * (1 - sp);
+    ctx.strokeStyle = `rgba(255,225,150,${1 - sp})`; ctx.lineWidth = lite ? 1 : 1.5;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d); ctx.lineTo(Math.cos(a) * (d - L), Math.sin(a) * (d - L)); ctx.stroke();
+  }
+  // the flash: a white-hot core in the first instant
+  const fl = clamp01(age / 0.14);
+  if (fl < 1) { ctx.fillStyle = `rgba(255,250,235,${1 - fl})`; ctx.beginPath(); ctx.arc(0, 0, R * (0.5 + (small ? 0.8 : 1.6) * fl), 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalCompositeOperation = 'source-over';
+  // debris: hull chunks tumbling outward, glowing hot at first
+  if (!small) for (let i = 0; i < 9; i++) {
+    const a = rnd(seed, i + 80) * Math.PI * 2, d = R * (0.3 + 2.4 * rnd(seed, i + 90)) * ease3(age), sz = R * (0.08 + 0.12 * rnd(seed, i + 100));
+    const fade = clamp01(1.25 - age * 1.25), heat = clamp01(1 - age * 2.5);
+    ctx.save(); ctx.translate(Math.cos(a) * d, Math.sin(a) * d); ctx.rotate(age * 9 * (rnd(seed, i + 110) - 0.5));
+    ctx.fillStyle = `rgba(${Math.round(70 + 185 * heat)},${Math.round(62 + 90 * heat)},${Math.round(60 + 20 * heat)},${fade})`;
+    ctx.fillRect(-sz, -sz * 0.6, sz * 2, sz * 1.2); ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Jump drive. out: a streak of light flung ahead of the ship as it leaves. in (out=false): a streak that
+// collapses into the arrival point. R: ship radius in pixels, h: heading, age 0..1.
+export function drawJump(ctx, x, y, h, R, age, out = true, lite = false) {
+  if (age < 0 || age > 1) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.globalCompositeOperation = 'lighter';
+  const L = R * 16;
+  // the streak: a long thin line of light along the heading
+  const st = out ? clamp01(age / 0.5) : clamp01(age / 0.4);
+  if (st < 1) {
+    const a = 1 - st, x0 = out ? 0 : -L * (1 - ease3(st)), x1 = out ? L * ease3(Math.min(1, st * 2.5)) : 0;
+    const w = R * 0.35 * a + 1;
+    if (lite) ctx.strokeStyle = `rgba(170,215,255,${a})`;
+    else { const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(out ? 0 : 1, `rgba(255,255,255,${a})`); g.addColorStop(out ? 1 : 0, 'rgba(90,170,255,0)'); ctx.strokeStyle = g; }
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x1, 0); ctx.stroke();
+  }
+  // the flash where the ship was (or arrives) and a ring of blue light
+  const peak = out ? 0.05 : 0.38, fl = clamp01(1 - Math.abs(age - peak) / 0.3);
+  if (fl > 0) {
+    if (lite) ctx.fillStyle = `rgba(200,230,255,${fl})`;
+    else { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.8); g.addColorStop(0, `rgba(255,255,255,${fl})`); g.addColorStop(0.35, `rgba(150,205,255,${0.8 * fl})`); g.addColorStop(1, 'rgba(60,130,255,0)'); ctx.fillStyle = g; }
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(200,230,255,${0.7 * fl})`; ctx.lineWidth = 1.5; // a thin flare line across the flash
+    ctx.beginPath(); ctx.moveTo(0, -R * 3 * fl); ctx.lineTo(0, R * 3 * fl); ctx.stroke();
+  }
+  const rg = clamp01((age - (out ? 0 : 0.35)) / 0.6);
+  if (rg > 0 && rg < 1) { ctx.strokeStyle = `rgba(120,190,255,${0.7 * (1 - rg)})`; ctx.lineWidth = Math.max(1, R * 0.12 * (1 - rg)); ctx.beginPath(); ctx.arc(0, 0, R * (0.6 + 2.8 * ease3(rg)), 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+}
