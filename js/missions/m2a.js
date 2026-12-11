@@ -17,7 +17,7 @@ export default {
     setBeat(s, 'brief', 'Science: plot the jump to Bastion. Engineering: Engines 3+. Helm: jump.');
     flash(s, 'MISSION 2: BASTION RUN', 5);
     hail(s, { id: 'brief', from: 'Fleet Command', who: 'vasko',
-      text: 'Captain Kesh stands trial at Bastion Station. Get her there in one piece. The Ironwake will want her back, so expect company.',
+      text: 'Captain Kesh will stand trial at Bastion Station. Get her there in one piece. The Ironwake will want her back, so expect company.',
       options: [{ id: 'ack', label: 'Understood. Jumping to Bastion' }] });
   },
 
@@ -100,7 +100,7 @@ export default {
       id: 'm2a-debrief', flags: { varrekTalk: game.mission.stallUntil ? 'stall' : 'refuse', patrol: game.mission.calledBy || 'none' },
       lines: [
         { who: 'vasko', text: boarded ? `Varrek got ${boarded > 1 ? 'two boarding parties' : 'a boarding party'} onto your ship and still left empty-handed. Well flown, Captain.` : 'Varrek threw everything he had at you and went home empty-handed. Well flown, Captain.' },
-        { who: 'ven', text: 'The tribunal sits tomorrow. They want a statement from the officer who took her surrender. That is you, Captain.' },
+        { who: 'ven', text: 'The tribunal sits tomorrow. They want a statement from the officer who captured Captain Kesh. That is you, Captain.' },
         { who: 'ven', text: pod // pulled from an escape pod after her surrender was refused, versus surrendered outright
           ? 'Command would like the statement to describe a dangerous war criminal who was captured, not one who tried to give up. Choose your words carefully.'
           : 'Command would like the statement to describe a dangerous war criminal who was captured, not one who gave up. Choose your words carefully.' },
