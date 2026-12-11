@@ -46,7 +46,8 @@ export function startHost(app) {
             <div class="row"><button class="primary" id="launch">Launch Mission 1: Silent Relay</button><button class="secondary hidden" id="replay1" style="width:auto;margin-top:18px;padding:16px 24px">Replay Mission 1</button><button class="secondary" id="free" style="width:auto;margin-top:18px;padding:16px 24px">Free play</button></div>
             <p class="small hidden" id="next-note" style="margin-top:8px"></p>
             <p style="margin-top:10px"><a href="#" id="pick-toggle" class="small">Practice a mission</a></p>
-            <div id="mission-pick" class="mission-pick hidden">
+            <div id="mission-pick" class="mission-pick hidden"><div class="pick-box">
+              <div class="pick-head"><h3>Practice a mission</h3><button class="secondary" id="pick-close">Close</button></div>
               <p class="small">Jump straight into any story branch. Practice runs don't change your campaign.</p>
               <div class="pick-grid">
                 <button class="secondary" data-pick="mission1">Mission 1: Silent Relay</button>
@@ -56,7 +57,7 @@ export function startHost(app) {
                 <button class="secondary" data-pick="2b-pod">2b: Inspection <span>Kesh from an escape pod, let go</span></button>
                 <button class="secondary" data-pick="2c">2c: Kessa Hope <span>Kesh's cruiser got away</span></button>
               </div>
-            </div>
+            </div></div>
             <p class="small">Press D on this screen for connection stats. Keep this tab visible during play.</p>
           </div>
           <div class="sc-wrap lobby-sc"><canvas id="lobby-sc"></canvas><div class="sc-labels" id="lobby-labels"></div></div>
@@ -238,8 +239,10 @@ export function startHost(app) {
     '2b-pod': { mode: 'mission2b', flags: { kesh: 'release', keshFate: 'pod' } },
     '2c': { mode: 'mission2c', flags: { keshFate: 'escaped' } },
   };
-  $('pick-toggle').addEventListener('click', (ev) => { ev.preventDefault(); $('mission-pick').classList.toggle('hidden'); });
-  for (const b of document.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { const p = PRACTICE[b.dataset.pick]; launch(p.mode, { practice: true, flags: p.flags }); });
+  $('pick-toggle').addEventListener('click', (ev) => { ev.preventDefault(); $('mission-pick').classList.remove('hidden'); });
+  $('pick-close').addEventListener('click', () => $('mission-pick').classList.add('hidden'));
+  $('mission-pick').addEventListener('click', (ev) => { if (ev.target.id === 'mission-pick') $('mission-pick').classList.add('hidden'); }); // click outside closes
+  for (const b of document.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { $('mission-pick').classList.add('hidden'); const p = PRACTICE[b.dataset.pick]; launch(p.mode, { practice: true, flags: p.flags }); });
   function launch(mode, opts = {}) {
     game = newGame(mode, { flags: opts.flags || camp.flags }); game.practice = !!opts.practice; ap = createAutopilot(); running = true; startedAt = performance.now();
     $('lobby').classList.add('hidden'); $('over').classList.add('hidden'); $('corner').classList.remove('hidden');
