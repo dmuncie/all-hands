@@ -244,7 +244,7 @@ export function drawJump(ctx, x, y, h, R, age, out = true, lite = false) {
     const w = R * 0.35 * a + 1;
     if (lite) ctx.strokeStyle = `rgba(170,215,255,${a})`;
     else { const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(out ? 0 : 1, `rgba(255,255,255,${a})`); g.addColorStop(out ? 1 : 0, 'rgba(90,170,255,0)'); ctx.strokeStyle = g; }
-    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x1, 0); ctx.stroke();
+    ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x1, 0); ctx.stroke(); ctx.lineCap = 'butt';
   }
   // the flash where the ship was (or arrives) and a ring of blue light
   const peak = out ? 0.05 : 0.38, fl = clamp01(1 - Math.abs(age - peak) / 0.3);

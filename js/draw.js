@@ -165,7 +165,7 @@ export function drawTactical(ctx, W, H, v, opt) {
         const k = jp > 0 ? jp * jp : (1 - ap) ** 2;
         ctx.save(); ctx.translate(x, y);
         if (!LITE) { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size * (0.6 + k)); g.addColorStop(0, `rgba(160,210,255,${0.6 * Math.max(jp, 1 - ap)})`); g.addColorStop(1, 'rgba(60,130,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, size * (0.6 + k), 0, Math.PI * 2); ctx.fill(); }
-        ctx.rotate(e.h); ctx.scale(1 + 3 * k, 1 - 0.35 * k); ctx.rotate(-e.h); ctx.globalAlpha = ap < 1 ? Math.max(0.15, ap) : 1;
+        ctx.rotate(e.h); ctx.scale(1 + 0.8 * k, 1 - 0.1 * k); ctx.rotate(-e.h); ctx.globalAlpha = ap < 1 ? Math.max(0.15, ap) : 1;
         drawEnemy(ctx, 0, 0, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive }); ctx.restore();
       } else drawEnemy(ctx, x, y, e.h, e.type, size, { t: now, lite: LITE, passive: e.passive });
     }
@@ -182,7 +182,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     if (k > 0.001) { // jump drive: stretched along the heading with a blue glow
       ctx.save(); ctx.translate(cx, cy);
       if (!LITE) { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, me * (0.6 + k)); g.addColorStop(0, `rgba(160,210,255,${0.6 * Math.max(jp, 1 - ap)})`); g.addColorStop(1, 'rgba(60,130,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, me * (0.6 + k), 0, Math.PI * 2); ctx.fill(); }
-      ctx.rotate(ship.h); ctx.scale(1 + 3 * k, 1 - 0.35 * k); ctx.rotate(-ship.h);
+      ctx.rotate(ship.h); ctx.scale(1 + 0.8 * k, 1 - 0.1 * k); ctx.rotate(-ship.h);
       drawPlayer(ctx, 0, 0, ship.h, me, { t: now, thrust: 1, lite: LITE }); ctx.restore();
     } else drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
   }

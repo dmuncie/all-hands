@@ -180,7 +180,7 @@ export function applyInput(s, role, a, v) {
       if (ship.lastHitAt && s.t - ship.lastHitAt < 1.2) tell(s, role, '@bad|TOO LATE|The torpedo hit first. Press on "1"');
       break;
     case 'jump':
-      if (ship.spoolUntil) { tell(s, role, 'Jump already spooling'); break; }
+      if (ship.spoolUntil || ship.goneUntil) { tell(s, role, 'Jump already spooling'); break; }
       if (s.dock.docked) { tell(s, role, 'Undock first'); break; }
       if (s.mission && !s.mission.jumpAllowed) { tell(s, role, 'Fleet orders: no jump yet'); break; }
       if (!s.sci.plot.ready) { tell(s, role, 'No coordinates. Ask Science'); break; }
@@ -407,11 +407,12 @@ export function step(s, dt) {
     else if (s.t >= ship.spoolUntil) {
       // The drive fires: our ship streaks away and is gone for half a second, then arrives at the far end.
       ship.spoolUntil = 0; ship.goneUntil = s.t + 0.5; s.torps = [];
+      s.sci.plot = newPlot(); s.tac.lock = null; s.tac.lockProg = 0; // coordinates used up: nobody can queue a second jump mid-transit
       s.fx.push({ k: 'jumpout', x: ship.x, y: ship.y, h: ship.h, type: 'player', until: s.t + 1.1, d: 1.1 });
     }
   }
   if (ship.goneUntil && s.t >= ship.goneUntil) {
-    ship.goneUntil = 0;
+    ship.goneUntil = 0; ship.spoolUntil = 0;
     {
       s.torps = []; s.sci.plot = newPlot(); s.tac.lock = null; s.tac.lockProg = 0; s.sci.scan = null;
       if (s.mission) missionOnJump(s);

@@ -254,13 +254,29 @@ export async function createView3D(canvas, base = 'models/') {
     fx.kind = 'boom'; effects.push(fx);
   }
 
+  // the jump streak: a cone of light, widest at the ship and tapering away (no squared-off end)
+  const streakGeo = new THREE.CylinderGeometry(0.15, 1, 1, 12, 1, true); streakGeo.translate(0, 0.5, 0); streakGeo.rotateX(Math.PI / 2);
   function spawnJump(f, t, out) {
     const g = new THREE.Group(), parts = []; g.position.set(f.x, 0, f.y); g.rotation.y = yawOf(f.h || 0) + (out ? 0 : Math.PI); scene.add(g);
     const fx = { g, parts, start: t, dur: f.d || 1, end: t + (f.d || 1), kind: 'jump', type: f.type };
+    // a glowing outline of the ship, left where it jumped and pulled away along the streak as it fades
+    const model = out && (f.type === 'player' ? player : f.eid != null && ships.get(f.eid));
+    if (model) {
+      const ghostMat = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      const ghost = model.children[0].clone(true); ghost.traverse((o) => { if (o.isMesh) o.material = ghostMat; if (o.isSprite) o.visible = false; });
+      const gw = new THREE.Group(); gw.add(ghost); gw.position.set(model.position.x, model.position.y, model.position.z); gw.rotation.copy(model.rotation); gw.scale.copy(model.scale);
+      ghost.scale.copy(model.children[0].scale); scene.add(gw);
+      const base = gw.position.clone(), dir = new THREE.Vector3(Math.cos(f.h || 0), 0, Math.sin(f.h || 0));
+      parts.push({ o: gw, own: true, upd: (a) => { const k = c01(a / 0.45); gw.visible = k < 1; ghostMat.opacity = 0.7 * (1 - k);
+        gw.position.copy(base).addScaledVector(dir, model.scale.x * 3 * k * k); ghost.scale.z = 1 + 0.6 * k; } });
+      fx.mats0 = [ghostMat]; fx.ghost = gw;
+    }
     const add = (o, upd) => { g.add(o); parts.push({ o, upd }); };
     // the streak: a long line of light flung ahead (leaving) or collapsing in from behind (arriving)
-    const core = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-    const glow = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const core = new THREE.Mesh(streakGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Mesh(streakGeo, new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const cap = sprite(glowTex, 0xbfe0ff); cap.renderOrder = 4; // the soft round end where the streak meets the ship
+    add(cap, (a) => { const k = out ? c01(a / 0.5) : c01(a / 0.4); cap.visible = k < 1; cap.material.opacity = 0.9 * (1 - k); cap.scale.setScalar(1.6 * (1 - k) + 0.3); });
     add(glow, (a) => { const k = out ? c01(a / 0.5) : c01(a / 0.4), L = out ? 26 * ease3(Math.min(1, k * 2.5)) : 26 * (1 - ease3(k)); glow.visible = k < 1 && L > 0.01; glow.material.opacity = 0.5 * (1 - k); glow.scale.set(0.35 * (1 - k) + 0.05, 0.35 * (1 - k) + 0.05, Math.max(0.01, L)); });
     add(core, (a) => { const k = out ? c01(a / 0.5) : c01(a / 0.4), L = out ? 26 * ease3(Math.min(1, k * 2.5)) : 26 * (1 - ease3(k)); core.visible = k < 1 && L > 0.01; core.material.opacity = 1 - k; core.scale.set(0.09 * (1 - k) + 0.02, 0.09 * (1 - k) + 0.02, Math.max(0.01, L)); });
     // flash and a ring of blue light where the ship leaves (or arrives)
@@ -290,9 +306,11 @@ export async function createView3D(canvas, base = 'models/') {
         if (t >= fx.wreckGone && w.parent) { scene.remove(w); fx.wreck = null; }
       }
       fx.g.visible = a >= 0; fx.g.scale.setScalar(R);
+      if (fx.ghost && a >= 0) for (const p of fx.parts) if (p.own) p.upd(Math.min(1, a));
       if (a >= 0) {
         const aa = Math.min(1, a);
         for (const p of fx.parts) {
+          if (p.own) continue;
           p.upd(aa);
           if (p.o.userData.faceCam) { if (forward) p.o.quaternion.copy(cam.quaternion); else p.o.rotation.set(-Math.PI / 2, 0, 0); if (forward) p.o.parent.updateMatrixWorld(); }
         }
@@ -306,6 +324,8 @@ export async function createView3D(canvas, base = 'models/') {
         (fx.mats || []).forEach((m) => m.dispose());
         if (fx.light) { fx.light.l.intensity = 0; fx.light.busy = 0; }
         if (fx.wreck && fx.wreck.parent) scene.remove(fx.wreck);
+        if (fx.ghost) scene.remove(fx.ghost);
+        (fx.mats0 || []).forEach((m) => m.dispose());
         effects.splice(i, 1);
       }
     }
@@ -334,7 +354,7 @@ export async function createView3D(canvas, base = 'models/') {
     if (!forward) {
       // jump drive: stretch along the bow and glow blue as the drive spools (last 1.4 s) or as we snap in on arrival
       { const jp = ship.jumping || 0, ap = ship.arrive == null ? 1 : ship.arrive, k = jp > 0 ? jp * jp : (1 - ap) ** 2;
-        player.children[0].scale.set(1 - 0.35 * k, 1 - 0.35 * k, 1 + 4 * k);
+        player.children[0].scale.set(1 - 0.1 * k, 1 - 0.1 * k, 1 + 1.1 * k);
         if (k > 0 && !player.userData.jumpGlow) { player.userData.jumpGlow = sprite(glowTex, 0x9fd4ff); player.add(player.userData.jumpGlow); }
         if (player.userData.jumpGlow) { const jg = player.userData.jumpGlow; jg.visible = k > 0.001; jg.material.opacity = Math.min(1, Math.max(jp, 1 - ap) * 1.2); jg.scale.setScalar(1.2 + 2.5 * k); } }
       player.position.set(ship.x, 0, ship.y); player.rotation.y = yawOf(ship.h);
@@ -390,7 +410,7 @@ export async function createView3D(canvas, base = 'models/') {
         g.rotation.y = yawOf(u.sh); g.children[0].rotation.z = -u.bank;
         // jump drive: stretch along the bow and glow blue while spooling up (leaving) or snapping in (arriving)
         { const jp = e.jumping || 0, ap = e.arrive == null ? 1 : e.arrive, k = jp > 0 ? jp * jp : (1 - ap) ** 2;
-          g.children[0].scale.set(1 - 0.35 * k, 1 - 0.35 * k, 1 + 4 * k);
+          g.children[0].scale.set(1 - 0.1 * k, 1 - 0.1 * k, 1 + 1.1 * k);
           if (k > 0 && !u.jumpGlow) { u.jumpGlow = sprite(glowTex, 0x9fd4ff); g.add(u.jumpGlow); }
           if (u.jumpGlow) { u.jumpGlow.visible = k > 0.001; u.jumpGlow.material.opacity = Math.min(1, Math.max(jp, 1 - ap) * 1.2); u.jumpGlow.scale.setScalar(1.2 + 2.5 * k); } }
         for (const gl of g.userData.glows || []) gl.scale.setScalar((e.passive ? 0.06 : 0.22 + Math.sin(t * 25 + (hash(e.id) % 628) / 100) * 0.02) * gl.userData.k);
@@ -410,7 +430,10 @@ export async function createView3D(canvas, base = 'models/') {
       g.rotation.y = yawOf(u.sh);
       for (const gl of u.glows || []) gl.scale.setScalar((fr.v > 2 ? 0.2 : 0.08) * gl.userData.k);
     }
-    for (const f of v.fx || []) if (f.k === 'boom' && f.eid != null && f.id != null && !fxDone.has(f.id)) { fxDone.add(f.id); spawnBoom(f, t, forward, size); } // wrecks before removal
+    for (const f of v.fx || []) if (f.id != null && !fxDone.has(f.id) && f.eid != null) { // wrecks and jump outlines need the model, so before removal
+      if (f.k === 'boom') { fxDone.add(f.id); spawnBoom(f, t, forward, size); }
+      else if (f.k === 'jumpout') { fxDone.add(f.id); spawnJump(f, t, true); }
+    }
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
 
     // debris
