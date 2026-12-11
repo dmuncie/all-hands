@@ -95,12 +95,15 @@ export default {
   debrief(game) {
     if (game.over.result !== 'won') return null;
     const boarded = game.stats.boarded || 0;
+    const pod = (game.flags || {}).keshFate === 'pod'; // how Kesh came aboard in Mission 1
     return {
       id: 'm2a-debrief', flags: { varrekTalk: game.mission.stallUntil ? 'stall' : 'refuse', patrol: game.mission.calledBy || 'none' },
       lines: [
         { who: 'vasko', text: boarded ? `Varrek got ${boarded > 1 ? 'two boarding parties' : 'a boarding party'} onto your ship and still left empty-handed. Well flown, Captain.` : 'Varrek threw everything he had at you and went home empty-handed. Well flown, Captain.' },
         { who: 'ven', text: 'The tribunal sits tomorrow. They want a statement from the officer who took her surrender. That is you, Captain.' },
-        { who: 'ven', text: 'Command would like the statement to describe a dangerous war criminal who was captured, not one who gave up. Choose your words carefully.' },
+        { who: 'ven', text: pod // pulled from an escape pod after her surrender was refused, versus surrendered outright
+          ? 'Command would like the statement to describe a dangerous war criminal who was captured, not one who tried to give up. Choose your words carefully.'
+          : 'Command would like the statement to describe a dangerous war criminal who was captured, not one who gave up. Choose your words carefully.' },
         { who: 'kesh', text: 'I ordered my crew to stand down, Captain. I warned you about the Dreadnought. Just tell them what happened.' },
       ],
       vote: { id: 'testimony', q: 'What does the captain tell the tribunal?', fallback: 'honest',
