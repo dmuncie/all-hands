@@ -1,5 +1,6 @@
 // Mission 2c: "Kessa Hope" (Kesh escaped at Kessa). brief -> arrive -> raid -> escort -> won
-// Escort the freighter carrying the Kessa survivors to Bastion. Kesh comes back for revenge and sends boarding
+// After Mission 1 the survivors were left at an Accord outpost for medical care; now a medical freighter carries
+// them to Bastion to testify, and we escort it. Kesh comes back for revenge and sends boarding
 // shuttles at the freighter. Her hail: stand and fight, or plead for the civilians (flag plea).
 // Debrief vote: hunt Kesh down as ordered, or quietly warn her off (flag keshDebt = 'hunt' | 'warn').
 import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShip, byId, byIds,
@@ -16,7 +17,7 @@ export default {
     setBeat(s, 'brief', 'Science: plot the jump to the Kessa Hope. Engineering: Engines 3+. Helm: jump.');
     flash(s, 'MISSION 2: KESSA HOPE', 5);
     hail(s, { id: 'brief', from: 'Fleet Command', who: 'vasko',
-      text: 'The Kessa survivors are aboard a freighter, the Kessa Hope, bound for Bastion. They saw the Ironwake ambush up close. Escort them in. That cruiser you let get away is still out there.',
+      text: "The Kessa survivors are cleared to travel. They're on a medical freighter, the Kessa Hope, bound for Bastion to testify about the ambush. That cruiser you let get away is still out there, and Kesh knows what they saw. Escort them in.",
       options: [{ id: 'ack', label: 'Understood. Joining the escort' }] });
   },
 
@@ -122,7 +123,7 @@ function arrive(s) {
   // Open space: no asteroids (Mission 1 already had a field). The threat is the raid on the freighter.
   // The freighter is slow: about two minutes to Bastion, which is the window Kesh has.
   m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 20, shield: 80, hull: 170,
-    cargo: '12 Kessa survivors, 4 crew', route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 300 }] }).id;
+    cargo: '12 Kessa survivors and a medical team', route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 300 }] }).id;
   m.escortId = m.hope; // the autopilot Helm keeps station on this ship
   m.jumpAllowed = false;
   setBeat(s, 'arrive', 'Escort the Kessa Hope to Bastion Station. Stay close to it.');
