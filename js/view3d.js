@@ -330,8 +330,13 @@ export async function createView3D(canvas, base = 'models/') {
 
     // player (hidden in the forward view: we're inside it)
     if (!player) { player = makeShip('player'); scene.add(player); }
-    player.visible = !forward;
+    player.visible = !forward && !ship.gone; // gone: mid-jump, between the streak out and the arrival
     if (!forward) {
+      // jump drive: stretch along the bow and glow blue as the drive spools (last 1.4 s) or as we snap in on arrival
+      { const jp = ship.jumping || 0, ap = ship.arrive == null ? 1 : ship.arrive, k = jp > 0 ? jp * jp : (1 - ap) ** 2;
+        player.children[0].scale.set(1 - 0.35 * k, 1 - 0.35 * k, 1 + 4 * k);
+        if (k > 0 && !player.userData.jumpGlow) { player.userData.jumpGlow = sprite(glowTex, 0x9fd4ff); player.add(player.userData.jumpGlow); }
+        if (player.userData.jumpGlow) { const jg = player.userData.jumpGlow; jg.visible = k > 0.001; jg.material.opacity = Math.min(1, Math.max(jp, 1 - ap) * 1.2); jg.scale.setScalar(1.2 + 2.5 * k); } }
       player.position.set(ship.x, 0, ship.y); player.rotation.y = yawOf(ship.h);
       player.scale.setScalar(size(PX.player));
       pBank += (-(ship.turn || 0) * 0.5 - pBank) * (1 - Math.exp(-6 * dt)); player.children[0].rotation.z = pBank; // bank into turns
@@ -424,7 +429,9 @@ export async function createView3D(canvas, base = 'models/') {
     // camera
     let cam;
     if (forward) {
-      cam = persp; const hfov = Math.PI / 2.4, aspect = W / H;
+      // the view kicks wide as the drive fires (and settles back on arrival), so the jump is felt from the bridge too
+      const kick = Math.max((ship.jumping || 0) ** 2, ship.gone ? 1 : 0, ship.arrive != null && ship.arrive < 1 ? (1 - ship.arrive) ** 2 : 0);
+      cam = persp; const hfov = Math.PI / 2.4 + kick * 0.9, aspect = W / H;
       cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect)); cam.aspect = aspect; cam.updateProjectionMatrix();
       cam.position.set(ship.x, 0, ship.y); cam.up.set(0, 1, 0);
       camH = camH == null ? ship.h : ease(camH, ship.h, 12, dt);

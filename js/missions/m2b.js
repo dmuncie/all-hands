@@ -9,12 +9,18 @@ import { setBeat, flash, outcome, hail, alarmAll, debrisField, station, placeShi
 
 const WARDEN_AT = { x: 230, y: -250 };
 const HAULER_AT = { x: 1450, y: -1250 };
+// Five debris signals. Whichever one Science scans, the findings come in this order, so nobody skips part of
+// the story: the 5th scan is always the drive trail that gives the game away.
 const SITES = [
-  { x: -380, y: -700, name: 'Debris signal A', found: 'Rock and ice. Nothing made by anyone.', ven: 'Keep going.' },
-  { x: 420, y: -880, name: 'Debris signal B', found: 'Relay hull plating, burned in the ambush.', ven: 'From the relay. Expected.' },
-  { x: -720, y: -1150, name: 'Debris signal C', found: "A hull panel from Kesh's cruiser.", ven: "Her cruiser was hit here. Her shuttle wasn't." },
-  { x: 780, y: -1350, name: 'Debris signal D', found: 'A shuttle drive trail: a slow, steady burn out of the field. No sign anyone chased it.', ven: 'An escaping prisoner runs at full burn, Captain. This shuttle took its time, and nobody chased it.', key: true },
-  { x: 80, y: -1680, name: 'Debris signal E', found: 'Torpedo casings from the Dreadnought.', ven: 'The Dreadnought fired a lot of torpedoes for a fight you walked away from.' },
+  { x: -380, y: -700, name: 'Debris signal A' }, { x: 420, y: -880, name: 'Debris signal B' }, { x: -720, y: -1150, name: 'Debris signal C' },
+  { x: 780, y: -1350, name: 'Debris signal D' }, { x: 80, y: -1680, name: 'Debris signal E' },
+];
+const FINDINGS = [
+  { found: 'Rock and ice. Nothing suspicious.', ven: 'Keep going.' },
+  { found: 'Relay hull plating, burned in the ambush.', ven: "That's from the relay. Expected." },
+  { found: 'Dozens of torpedo casings from the Dreadnought.', ven: 'The Dreadnought came here to kill whoever answered that distress call, Captain. You were lucky to get out.' },
+  { found: "A hull panel from Kesh's cruiser.", ven: "Her cruiser was hit here. We're looking for the shuttle, keep looking." },
+  { found: 'A shuttle drive trail: a slow, steady burn out of the field. No sign anyone chased it.', ven: 'An escaping prisoner runs at full burn, Captain. This shuttle took its time, and nobody chased it.', key: true },
 ];
 
 export default {
@@ -62,16 +68,16 @@ export default {
       case 'search': {
         const done = s.sites.filter((x) => x.scanned);
         for (const st of done) if (!m.heard.includes(st.id)) {
-          m.heard.push(st.id); const def = SITES[Number(st.id.slice(1)) - 1];
-          if (def && def.ven) addLog(s, `Ven: "${def.ven}"`);
+          m.heard.push(st.id);
+          if (st.tag && st.tag.ven) addLog(s, `Ven: "${st.tag.ven}"`);
         }
         if (done.length >= 2 && !m.whispered) {
           m.whispered = true;
           whisper(s, 'science', 'Kesh',
             "It's Kesh. That drive trail leads to a freighter running dark at the far edge of the field. Ironwake families leaving the war, with my shuttle docked to its hull. If Ven finds it, the Accord will destroy it. Steer her search away from it, if you can.");
         }
-        const keyFound = s.sites.some((x) => x.scanned && SITES[Number(x.id.slice(1)) - 1].key);
-        if (keyFound || done.length >= 4 || s.t - m.beatAt > 150) reveal(s);
+        const keyFound = s.sites.some((x) => x.scanned && x.tag && x.tag.key);
+        if (keyFound || s.t - m.beatAt > 200) reveal(s); // the drive trail, or Ven spots the freighter herself
         else m.objective = `Science: scan the debris signals (${done.length} of ${SITES.length}). Commander Ven is watching.`;
         break;
       }
@@ -117,7 +123,7 @@ export default {
     return {
       id: 'm2b-debrief', flags: { inspection: cover ? 'cover' : 'report' },
       lines: cover ? [
-        { who: 'ven', text: "Varrek's frigates came straight for my ship. Someone told them I was here. Not you, I think." },
+        { who: 'ven', text: "Varrek's frigates came straight for my ship. Someone told them I was here." },
         { who: 'ven', text: 'Your report says Kesh escaped. I found a shuttle that left at an easy burn, and no record that anyone chased it.' },
         { who: 'kesh', text: '(private channel) We got clear, Captain. The families are safe. I owe you twice now.' },
         { who: 'ven', text: 'I am going to ask you once, Captain. What happened to that shuttle?' },
@@ -131,7 +137,7 @@ export default {
       after: {
         confess: [
           { who: 'ven', text: 'Thank you. I will write it as a judgment call made under fire. Command will not like it, and I will make sure they read it anyway.' },
-          { who: 'vasko', text: 'Captain. My office, when you are back. Until then, you have new orders: the Teyl border.' }],
+          { who: 'vasko', text: 'Captain. Report to my office, when you are back. Until then, you have new orders: the Teyl border.' }],
         deny: [
           { who: 'ven', text: 'Then that is what my report will say. For now.' },
           { who: 'vasko', text: 'Inspection closed. You have new orders, Captain: the Teyl border.' }],
@@ -147,7 +153,8 @@ function arrive(s) {
   station(s, { x: -650, y: -1500, name: 'Kessa Relay', lifeSigns: 0, scanned: true, scanProg: 1 });
   debrisField(s, { count: 18, x: [-1150, 1150], y: [-1950, -380], gap: 150,
     clear: [{ x: 0, y: 0, r: 320 }, { x: -650, y: -1500, r: 260 }, { ...WARDEN_AT, r: 160 }, ...SITES.map((p) => ({ x: p.x, y: p.y, r: 110 }))] });
-  for (const p of SITES) addSite(s, p);
+  for (const p of SITES) addSite(s, { ...p, found: null });
+  s.siteQueue = FINDINGS.map((f) => ({ ...f }));
   m.warden = spawnFriendly(s, 'corvette', { ...WARDEN_AT, h: -Math.PI / 2, name: 'ACS Warden', armed: true, dmg: 8, rate: 2.2, shield: 50, hull: 150, cargo: "Commander Ven's corvette. 40 crew" }).id;
   m.hauler = spawnFriendly(s, 'freighter', { ...HAULER_AT, h: 0, name: 'Dark freighter', side: 'fringe', tint: '#b07a5c', hidden: true, speed: 30,
     cargo: 'Ironwake families, about 60. An Accord shuttle is docked on the hull.' }).id;

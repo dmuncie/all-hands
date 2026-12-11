@@ -177,7 +177,15 @@ export function drawTactical(ctx, W, H, v, opt) {
   }
   if (opt.edge) edgeArrows(ctx, W, H, cx, cy, P, v, Array.isArray(opt.edge) ? opt.edge : [], now, { phone: !Array.isArray(opt.edge), blips: opt.blipsOnly });
   const me = big ? 48 : 30;
-  if (!D3) drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
+  if (!D3 && !ship.gone) {
+    const jp = ship.jumping || 0, ap = ship.arrive == null ? 1 : ship.arrive, k = jp > 0 ? jp * jp : (1 - ap) ** 2;
+    if (k > 0.001) { // jump drive: stretched along the heading with a blue glow
+      ctx.save(); ctx.translate(cx, cy);
+      if (!LITE) { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, me * (0.6 + k)); g.addColorStop(0, `rgba(160,210,255,${0.6 * Math.max(jp, 1 - ap)})`); g.addColorStop(1, 'rgba(60,130,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, me * (0.6 + k), 0, Math.PI * 2); ctx.fill(); }
+      ctx.rotate(ship.h); ctx.scale(1 + 3 * k, 1 - 0.35 * k); ctx.rotate(-ship.h);
+      drawPlayer(ctx, 0, 0, ship.h, me, { t: now, thrust: 1, lite: LITE }); ctx.restore();
+    } else drawPlayer(ctx, cx, cy, ship.h, me, { t: now, thrust: ship.throttle != null ? ship.throttle : ship.v / 70, lite: LITE });
+  }
   if (ship.evading) { ctx.strokeStyle = 'rgba(92,200,255,0.8)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, me * 0.9, now * 4, now * 4 + Math.PI * 1.6); ctx.stroke(); ctx.setLineDash([]); }
   // effects on top: explosions and shield hits
   for (const f of v.fx || []) {
@@ -310,6 +318,15 @@ export function drawForward(ctx, W, H, v, t, part) {
     ctx.strokeStyle = '#ffd0d0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W / 2, H); ctx.lineTo(tx, ty); ctx.stroke(); ctx.lineWidth = 1;
   }
   ctx.strokeStyle = 'rgba(92,200,255,0.35)'; ctx.beginPath(); ctx.moveTo(W / 2 - 20, H / 2); ctx.lineTo(W / 2 + 20, H / 2); ctx.moveTo(W / 2, H / 2 - 20); ctx.lineTo(W / 2, H / 2 + 20); ctx.stroke();
+  // our jump from the bridge: a blue-white glow that builds at the centre as the drive spools, a full flash as it
+  // fires, then fading as we arrive
+  const jp = ship.jumping || 0, ap = ship.arrive == null ? 1 : ship.arrive;
+  const glow = ship.gone ? 1 : jp > 0 ? jp * jp * 0.6 : ap < 1 ? (1 - ap) ** 2 : 0;
+  if (glow > 0.01) {
+    const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.75);
+    g.addColorStop(0, `rgba(235,245,255,${glow})`); g.addColorStop(0.5, `rgba(150,200,255,${glow * 0.7})`); g.addColorStop(1, `rgba(60,120,255,${glow * 0.35})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
 }
 
 // Smooth 10Hz snapshots into 60fps by blending positions of things that exist in both.

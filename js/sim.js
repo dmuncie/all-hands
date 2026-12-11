@@ -405,7 +405,14 @@ export function step(s, dt) {
   if (ship.spoolUntil) {
     if (eff(s, 'engines') < 3) { ship.spoolUntil = 0; addLog(s, 'Jump aborted: engine power too low'); }
     else if (s.t >= ship.spoolUntil) {
-      ship.spoolUntil = 0;
+      // The drive fires: our ship streaks away and is gone for half a second, then arrives at the far end.
+      ship.spoolUntil = 0; ship.goneUntil = s.t + 0.5; s.torps = [];
+      s.fx.push({ k: 'jumpout', x: ship.x, y: ship.y, h: ship.h, type: 'player', until: s.t + 1.1, d: 1.1 });
+    }
+  }
+  if (ship.goneUntil && s.t >= ship.goneUntil) {
+    ship.goneUntil = 0;
+    {
       s.torps = []; s.sci.plot = newPlot(); s.tac.lock = null; s.tac.lockProg = 0; s.sci.scan = null;
       if (s.mission) missionOnJump(s);
       else {
@@ -414,6 +421,7 @@ export function step(s, dt) {
         for (const e of s.enemies) { e.dead = true; e.respawnAt = s.t + 15; }
         addLog(s, 'Jump complete. Contacts lost');
       }
+      ship.arriveAt = s.t; s.fx.push({ k: 'jumpin', x: ship.x, y: ship.y, h: ship.h, type: 'player', until: s.t + 1, d: 1 });
     }
   }
 
@@ -444,7 +452,12 @@ export function step(s, dt) {
   const site = (s.sites || []).find((x) => x.id === s.sci.scan && !x.hidden && !x.scanned);
   if (site && dist(ship, site) <= range) {
     site.scanProg = Math.min(1, site.scanProg + (dt / (site.secs || 5)) * f(s, 'sensors'));
-    if (site.scanProg >= 1) { site.scanned = true; site.at = s.t; s.sci.scan = null; addLog(s, `Scan complete: ${site.name}. ${site.found}`); }
+    if (site.scanProg >= 1) {
+      // A mission can hand out findings in a fixed order (s.siteQueue) whichever signal is scanned, so the story
+      // always unfolds the same way.
+      if (site.found == null && s.siteQueue && s.siteQueue.length) { site.tag = s.siteQueue.shift(); site.found = site.tag.found; }
+      site.scanned = true; site.at = s.t; s.sci.scan = null; addLog(s, `Scan complete: ${site.name}. ${site.found}`);
+    }
   }
   const fscan = liveFriendly(s, s.sci.scan);
   if (fscan && !fscan.scanned && dist(ship, fscan) <= range) {
@@ -619,7 +632,9 @@ export function snapshot(s) {
   return {
     t: r1(s.t), mode: s.mode, over: s.over, deb: s.deb || null, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s), botSci: !!s.botSci },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
-      evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0 },
+      evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0,
+      jumping: ship.spoolUntil && ship.spoolUntil - s.t < 1.4 ? r1(1 - (ship.spoolUntil - s.t) / 1.4) : 0, gone: !!ship.goneUntil,
+      arrive: ship.arriveAt != null && s.t - ship.arriveAt < 0.9 ? r1((s.t - ship.arriveAt) / 0.9) : 1 },
     power: s.power,
     sys: Object.fromEntries(SYSTEMS.map((k) => [k, { dmg: r0(s.sys[k].dmg), heat: r0(s.sys[k].heat), off: r1(Math.max(0, s.sys[k].offlineUntil - s.t)), fire: s.sys[k].fire, fireProg: r1(s.sys[k].fireProg), max: maxPips(s, k), eff: eff(s, k), fx: effectText(s, k) }])),
     teams: s.teams,
@@ -658,8 +673,7 @@ export function addSite(s, { x, y, name, found, secs = 5, hidden = false }) {
 
 // Send a private message to one station's phone (it never shows on the main screen).
 export function whisper(s, to, from, text) {
-  s.whisper = { to, from, text, at: s.t };
-  tell(s, to, '!PRIVATE MESSAGE: open Comms');
+  s.whisper = { to, from, text, at: s.t }; // the phone flashes and pulses its Comms tab itself
 }
 
 // ---- flight: maneuvers, avoidance, collisions

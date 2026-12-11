@@ -4,6 +4,14 @@ import { torpEta } from './sim.js';
 import { fitCanvas, drawTactical, blend } from './draw.js';
 import { CAST, portrait } from './cast.js';
 
+// A softer alert than the full-screen alarm: three purple pulses round the screen edge, a label and a short buzz.
+function msgFlash(text) {
+  const el = document.createElement('div'); el.className = 'msgflash';
+  const span = document.createElement('span'); span.textContent = `${text}: open Comms`; el.appendChild(span);
+  document.body.appendChild(el); setTimeout(() => el.remove(), 2600);
+  if (navigator.vibrate) navigator.vibrate([90, 70, 90]);
+}
+
 export const ROLE_INFO = {
   helm: { name: 'Helm', blurb: 'Steer, dodge, jump', color: 'var(--helm)' },
   tactical: { name: 'Tactical', blurb: 'Lock, fire, shields', color: 'var(--tactical)' },
@@ -275,6 +283,8 @@ export function startStation(app, code, role, onExit) {
 
   // Full-screen alarm on every phone (the Dreadnought's arrival): flashes red, then clears.
   let alarmTimer = null;
+  // Objectives are cut to two lines; tap one to read it in full (tap again to fold it).
+  document.addEventListener('click', (ev) => { const o = ev.target.closest && ev.target.closest('.obj'); if (o) o.classList.toggle('open'); });
   function alarm(text) {
     const [head, sub] = text.split('|');
     let el = document.querySelector('.alarm');
@@ -509,9 +519,10 @@ const BUILD = {
           <button class="btn" data-screen="tactical">Tactical</button><button class="btn" data-screen="long">Long range</button><button class="btn" data-screen="forward">Forward</button></div></div>
       </div>`;
     const $ = (id) => body.querySelector('#' + id);
-    let last = null, scanning = null, lastIncoming = 0;
+    let last = null, scanning = null, lastIncoming = 0, unread = false, heardKey = '';
     // Tabs switch only when the player taps one. A tab lights up when it needs attention.
     const showTab = (name) => {
+      if (name === 'comms') { unread = false; body.querySelector('[data-tab="comms"]').classList.remove('unread'); }
       body.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
       body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
     };
@@ -538,6 +549,14 @@ const BUILD = {
         $('c-left').textContent = c && c.left != null ? `answer in ${c.left}s` : '';
         const flag = (name, on) => body.querySelector(`[data-tab="${name}"]`).classList.toggle('alert', !!on);
         flag('comms', c || wh);
+        // A new hail or private message: flash the screen and keep the Comms tab pulsing until it's opened.
+        const inKey = c ? 'c' + c.id + c.text : wh ? 'wh' + wh.text : '';
+        if (inKey && inKey !== heardKey) {
+          heardKey = inKey;
+          if ($('comms').closest('[data-pane]').classList.contains('hidden')) { unread = true; msgFlash(wh ? 'PRIVATE MESSAGE' : 'INCOMING HAIL'); }
+        }
+        if (!inKey) heardKey = '';
+        body.querySelector('[data-tab="comms"]').classList.toggle('unread', unread && !!inKey);
         flag('jump', s.mission && s.mission.jumpAllowed && !s.sci.plot.ready);
         flag('contacts', (s.relay && !s.relay.scanned && range(s, s.relay) <= s.sci.range) || s.enemies.some((e) => !e.scanned && range(s, e) <= s.sci.range));
         if (key !== commsKey) { // only rebuild when the hail changes, so buttons don't flicker under a finger
