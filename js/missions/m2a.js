@@ -109,14 +109,14 @@ export default {
           : 'I ordered my crew to stand down, Captain. I warned you about the Dreadnought. Just tell them what happened.' },
       ],
       vote: { id: 'testimony', q: 'What does the captain tell the tribunal?', fallback: 'honest',
-        opts: [{ id: 'honest', label: 'The truth: she surrendered and warned us' }, { id: 'command', label: 'What Command wants: a captured war criminal' }] },
+        opts: [{ id: 'honest', label: pod ? 'The truth: she tried to surrender' : 'The truth: she surrendered and warned us' }, { id: 'command', label: 'What Command wants: a captured war criminal' }] },
       after: {
         honest: [
           { who: 'ven', text: 'Noted. The tribunal will hear it. Command will hear about it too.' },
           { who: 'kesh', text: 'Thank you, Captain. That was not the safe answer.' }],
         command: [
           { who: 'ven', text: 'A sensible statement. Command appreciates officers who understand the bigger picture.' },
-          { who: 'kesh', text: 'I warned you about the Dreadnought. Remember that when they ask you to lie again.' }],
+          { who: 'kesh', text: "You're just like the rest of them. Peace at any cost, huh Captain? Even if that cost is the lives of good people?" }],
       },
     };
   },
