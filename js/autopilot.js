@@ -139,6 +139,11 @@ const BOTS = {
     if (s.mission && s.mission.jumpAllowed && s.sci.plot.ready && !ship.spoolUntil) act(s, 'helm', 'jump');
 
     if (b === 'brief') { set(s, 'helm', 'throttle', 0.2); set(s, 'helm', 'turn', 0); return; }
+    // Talking: while a hail with a real choice is open, or the crew is stalling, hold position so we don't
+    // drift into the other ships and start the fight by accident.
+    if ((s.comms && s.comms.options && s.comms.options.length > 1) || (s.mission && s.mission.holdFire)) {
+      set(s, 'helm', 'throttle', 0); set(s, 'helm', 'turn', 0); return;
+    }
     if (b === 'escape') {
       const big = s.enemies.find((e) => e.type === 'cruiser' && !e.dead);
       const away = big ? { x: ship.x * 2 - big.x, y: ship.y * 2 - big.y } : { x: ship.x, y: ship.y - 500 };

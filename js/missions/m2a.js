@@ -26,7 +26,7 @@ export default {
     if (c.id === 'brief') { addLog(s, 'Science: orders acknowledged'); return; }
     if (c.id === 'varrek') {
       if (choice === 'stall' && !c.timedOut) {
-        m.stallUntil = s.t + 30;
+        m.stallUntil = s.t + 30; m.holdFire = true;
         outcome(s, c.from, 'Stalling. Varrek is listening for now. Science: scan both jammers to get a call through to Bastion.');
         addLog(s, 'Varrek: "Take your time, Captain. I have all day. You have one prisoner."');
         setBeat(s, 'stall', 'Stalling Varrek. Science: scan both jammers so Bastion hears us. Tactical: hold fire.');
@@ -62,7 +62,7 @@ export default {
         break;
       }
       case 'stall': {
-        const hit = byIds(s, m.foes).some((e) => e.lastHit > m.beatAt);
+        const hit = byIds(s, m.foes).some((e) => e.shotAt > m.beatAt); // our weapons only: a bump doesn't end the stall
         if (hit) { addLog(s, 'We fired first. Varrek drops the act'); startFight(s, 'So much for talking.'); }
         else if (s.t > m.stallUntil) startFight(s, "Clever, Captain. Too clever. I know a stall when I hear one.");
         break;
@@ -105,7 +105,7 @@ export default {
           ? 'Command would like the statement to describe a dangerous war criminal who was captured, not one who tried to give up. Choose your words carefully.'
           : 'Command would like the statement to describe a dangerous war criminal who was captured, not one who gave up. Choose your words carefully.' },
         { who: 'kesh', text: pod // from the pod she never got to give her warning; she only offered to
-          ? 'I ordered my crew to stand down, Captain. I was trying to warn you about the Dreadnought. Just tell them what happened.'
+          ? 'I tried to surrender, Captain. I was trying to warn you about the Dreadnought. Just tell them what happened.'
           : 'I ordered my crew to stand down, Captain. I warned you about the Dreadnought. Just tell them what happened.' },
       ],
       vote: { id: 'testimony', q: 'What does the captain tell the tribunal?', fallback: 'honest',
@@ -160,6 +160,7 @@ function parley(s) {
 
 function startFight(s, line) {
   const m = s.mission;
+  m.holdFire = false;
   for (const e of byIds(s, m.foes)) { e.passive = false; e.fireAt = Math.min(e.fireAt, s.t + 3); }
   m.fightOn = true; m.podsAt = s.t + 8;
   if (line) addLog(s, `Varrek: "${line}"`);

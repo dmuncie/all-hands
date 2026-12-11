@@ -283,6 +283,7 @@ function fireTube(s, i) {
 
 export function damageEnemy(s, e, dmg, byFriend = false) {
   const T0 = TYPES[e.type];
+  if (!byFriend) e.shotAt = s.t; // our ship's weapons hit it (bumps and allies' fire don't count)
   if (T0 && T0.breakOff && dmg >= 15 && !e.fleeing && s.t > (e.breakReady || 0) && Math.random() < T0.breakOff) {
     e.man = { k: 'break', until: s.t + rand(2.5, 3.5), side: Math.random() < 0.5 ? 1 : -1 }; e.breakReady = s.t + 9;
   }
@@ -525,7 +526,7 @@ export function step(s, dt) {
     if (T.speed > 0) {
       // Fly a maneuver (circle, strafing run, flank, stand off, break away), steering with a real turn rate
       // and pushing away from anything we're about to hit.
-      const goal = maneuver(s, e, T, tg, dt);
+      const goal = e.passive && !e.fleeing ? { x: e.x + Math.cos(bearing(e, tg)) * 5, y: e.y + Math.sin(bearing(e, tg)) * 5, sp: 0.05 } : maneuver(s, e, T, tg, dt); // holding fire: hold position
       let vx = goal.x - e.x, vy = goal.y - e.y; const gd = Math.hypot(vx, vy) || 1; vx /= gd; vy /= gd;
       const rep = avoidance(s, e, e.type === 'cruiser' ? 140 : 90); vx += rep.x * 1.8; vy += rep.y * 1.8;
       e.h += clamp(angDiff(e.h, Math.atan2(vy, vx)), -(T.turn || 1.5) * dt, (T.turn || 1.5) * dt);
