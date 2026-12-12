@@ -27,6 +27,7 @@ export const TYPES = {
 // Friendly ships: Accord escorts and civilian ships. They fly routes or hold position; the player can't target them (yet).
 export const FTYPES = {
   corvette: { name: 'Accord Corvette', shield: 120, hull: 140, speed: 85 },
+  flagship: { name: 'Accord Flagship', shield: 700, hull: 900, speed: 38 }, // Vasko's capital ship, the Accord's answer to the Dreadnought
   gunboat: { name: 'Accord Gunboat', shield: 160, hull: 200, speed: 60 },
   freighter: { name: 'Freighter', shield: 30, hull: 90, speed: 38 },
 };
@@ -680,7 +681,7 @@ export function whisper(s, to, from, text) {
 // ---- flight: maneuvers, avoidance, collisions
 
 // Collision sizes (world units) by ship type. Stations use their docking radius plus a margin.
-const BODY_R = { player: 26, frigate: 20, destroyer: 28, cruiser: 52, platform: 20, corvette: 22, gunboat: 30, freighter: 28 };
+const BODY_R = { player: 26, frigate: 20, destroyer: 28, cruiser: 52, platform: 20, corvette: 22, gunboat: 30, freighter: 28, flagship: 56 };
 const bodyR = (o) => (o === undefined ? 0 : BODY_R[o.type] || 24);
 
 // Everything solid in space right now: our ship, awake enemies (not boarding shuttles), friendly ships, the station.

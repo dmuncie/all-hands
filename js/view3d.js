@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // Player: Accord light cruiser. Enemies are the Ironwake faction. The sim calls the Dreadnought 'cruiser'.
-const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter' };
+const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter', flagship: 'flagship' };
 const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
 // relay: the Accord relay ring. bastion: Bastion Station, the Accord starbase. sentry: Ironwake torpedo sentry.
 const PROP_FILES = ['relay', 'sentry', 'bastion'];
@@ -20,11 +20,12 @@ const ENGINES = {
   player: [[-0.056, 0.034, -0.46, 0.75], [0.056, 0.034, -0.46, 0.75], [-0.146, -0.023, -0.46, 0.75], [0.146, -0.023, -0.46, 0.75], [-0.03, -0.071, -0.46, 0.4], [0.03, -0.071, -0.46, 0.4]],
   destroyer: [-1, 1].flatMap((s) => [[s * 0.086, 0.016, -0.47, 0.8], [s * 0.146, -0.053, -0.47, 0.8], [s * 0.08, -0.111, -0.47, 0.8]]),
   frigate: [-1, 1].flatMap((s) => [[s * 0.184, 0.049, -0.47, 0.7], [s * 0.09, 0.011, -0.47, 0.7], [s * 0.188, -0.038, -0.47, 0.7], [s * 0.128, -0.109, -0.47, 0.7]]),
+  flagship: [-1, 1].flatMap((s) => [[s * 0.12, 0.023, -0.47, 0.8], [s * 0.12, -0.054, -0.47, 0.8]]),
   cruiser: [[0, 0.075], [-0.101, 0.026], [0.101, 0.026], [0, -0.038], [-0.101, -0.09], [0.101, -0.09], [0, -0.135]].map(([x, y]) => [x, y, -0.49, 0.32]),
 };
-const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80, corvette: 56, gunboat: 74, freighter: 62 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
+const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80, corvette: 56, gunboat: 74, freighter: 62, flagship: 200 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
-const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55, corvette: 60, gunboat: 80, freighter: 70 };
+const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55, corvette: 60, gunboat: 80, freighter: 70, flagship: 250 };
 
 const HULL_GLOW = 0.3;  // lets the hull paint show in the dark so ships read against the rocks
 const ROCK_SHADE = 0.75; // asteroids a touch darker than the ships

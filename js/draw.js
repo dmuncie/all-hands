@@ -16,7 +16,7 @@ function fxAge(f, now) {
   return age < 0 || age > 1 ? null : age;
 }
 // on-screen size of each ship type on the 2D views (matches the sprite sizes below)
-const PX2D = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30, corvette: 30, gunboat: 38, freighter: 32, player: 48 };
+const PX2D = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30, corvette: 30, gunboat: 38, freighter: 32, flagship: 74, player: 48 };
 
 const STARS = (() => {
   let seed = 7;
@@ -137,7 +137,7 @@ export function drawTactical(ctx, W, H, v, opt) {
   // friendly ships: drawn on every screen with their names (they aren't secret)
   for (const fr of v.friendlies || []) {
     if (fr.dead) continue;
-    const [x, y] = P(fr), size = { corvette: 30, gunboat: 38, freighter: 32 }[fr.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1);
+    const [x, y] = P(fr), size = { corvette: 30, gunboat: 38, freighter: 32, flagship: 74 }[fr.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1);
     if (opt.blipsOnly) { ctx.fillStyle = fr.side === 'fringe' ? '#e0c08a' : '#7fcfff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); }
     else if (!D3) drawFriendly(ctx, x, y, fr.h, fr.type, size, { t: now, lite: LITE, side: fr.side, moving: fr.v > 2 });
     if (opt.labels || opt.friendLabels) {
