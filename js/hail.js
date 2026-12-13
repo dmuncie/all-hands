@@ -34,7 +34,7 @@ export function createHail(el, { compact = false } = {}) {
       if (key === who && text === full) return;
       if (key !== who) {
         who = key; const c = CAST[key] || { name: key || 'Unknown', title: '' };
-        for (const [f, i] of Object.entries(imgs)) i.src = portrait(key, f);
+        for (const [f, i] of Object.entries(imgs)) { if (CAST[key]) i.src = portrait(key, f); else i.removeAttribute('src'); }
         nameEl.textContent = c.name; el.dataset.side = c.side || '';
         el.classList.toggle('no-pic', !CAST[key]);
       }

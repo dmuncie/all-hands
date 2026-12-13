@@ -50,7 +50,9 @@ export function startHost(app) {
               <div class="pick-head"><h3>Practice a mission</h3><button class="secondary" id="pick-close">Close</button></div>
               <p class="small">Jump straight into any story branch. Practice runs don't change your campaign.</p>
               <div class="pick-grid">
-                <button class="secondary" data-pick="mission1">Mission 1: Silent Relay</button>
+                <button class="secondary" data-pick="mission0">Mission 0: Off the Books <span>Tutorial</span></button>
+                <button class="secondary" data-pick="mission1">Mission 1: Silent Relay <span>Crew votes at the start</span></button>
+                <button class="secondary" data-pick="1-late">Mission 1: Silent Relay <span>Followed orders, arrived late</span></button>
                 <button class="secondary" data-pick="2a">2a: Bastion Run <span>Kesh surrendered, handed over</span></button>
                 <button class="secondary" data-pick="2a-pod">2a: Bastion Run <span>Kesh from an escape pod, handed over</span></button>
                 <button class="secondary" data-pick="2b">2b: Inspection <span>Kesh surrendered, let go</span></button>
@@ -232,7 +234,9 @@ export function startHost(app) {
   $('auto').addEventListener('click', () => { autopilotOn = !autopilotOn; renderSlots(); });
   // Practice runs: any mission, with the story flags its branch needs. Nothing they do is saved to the campaign.
   const PRACTICE = {
+    mission0: { mode: 'mission0', flags: {} },
     mission1: { mode: 'mission1', flags: {} },
+    '1-late': { mode: 'mission1', flags: { practiceCall: 'follow' } }, // skips the vote and arrives late
     '2a': { mode: 'mission2a', flags: { kesh: 'handover', keshFate: 'prisoner' } },
     '2a-pod': { mode: 'mission2a', flags: { kesh: 'handover', keshFate: 'pod' } },
     '2b': { mode: 'mission2b', flags: { kesh: 'release', keshFate: 'prisoner' } },
@@ -278,7 +282,8 @@ export function startHost(app) {
   setInterval(() => {
     const now = performance.now(); acc += Math.min(0.25, (now - last) / 1000); last = now;
     while (acc >= TICK) {
-      if (running) { prev = capture(); const bots = autoRoles(); game.botSci = bots.includes('science'); ap(game, bots, ROLES.filter((r) => holders[r])); step(game, TICK); }
+      if (running && game.vote && !scene && !game.over) startMidScene();
+      if (running && !(scene && scene.def.mid)) { prev = capture(); const bots = autoRoles(); game.botSci = bots.includes('science'); ap(game, bots, ROLES.filter((r) => holders[r])); step(game, TICK); }
       acc -= TICK;
     }
   }, 1000 / 60);
@@ -355,11 +360,13 @@ export function startHost(app) {
     for (const c of voters()) { const v = scene.votes.get(c.clientId); if (v in n) n[v]++; }
     return n;
   }
+  // A crew vote in the middle of a mission (the mission sets game.vote): the sim pauses while the scene plays.
+  function startMidScene() { pendingScene = { ...game.vote, mid: true }; startScene(); }
   function startScene() {
     clearTimeout(sceneTimer);
     if (!pendingScene || scene) return;
     scene = { def: pendingScene, lines: [...pendingScene.lines], i: 0, phase: 'lines', votes: new Map(), decided: null };
-    game.deb = 'running';
+    if (!scene.def.mid) game.deb = 'running';
     pendingScene = null;
     $('debrief-btn').classList.add('hidden');
     $('scene').classList.remove('hidden');
@@ -380,7 +387,7 @@ export function startHost(app) {
     endScene();
   }
   function startVote() {
-    scene.phase = 'vote'; scene.voteEnds = performance.now() + VOTE_SECS * 1000;
+    scene.phase = 'vote'; scene.voteEnds = performance.now() + (scene.def.vote.secs || VOTE_SECS) * 1000;
     $('scene-vote').classList.remove('hidden');
     renderVote(); sendScene();
   }
@@ -399,6 +406,7 @@ export function startHost(app) {
     scene.decided = opt; scene.phase = 'decided'; // a short pause on the result before the follow-up hails
     const label = v.opts.find((o) => o.id === opt).label;
     const overruled = byCaptain && crewPick && crewPick !== opt;
+    game.flags[v.id] = opt; // the mission reads its own choices from here
     if (!game.practice) { // practice runs leave the campaign alone
       camp.flags[v.id] = opt;
       camp.decisions = camp.decisions || [];
@@ -410,6 +418,13 @@ export function startHost(app) {
     setTimeout(() => { if (!scene) return; scene.phase = 'after'; scene.lines = (scene.def.after && scene.def.after[opt]) || []; scene.i = 0; if (scene.lines.length) showLine(); else endScene(); }, 3500);
   }
   function endScene() {
+    if (scene && scene.def.mid) { // back to the mission: it hears the decision, then the sim runs again
+      const M = MISSIONS[game.mode], v = scene.def.vote, opt = scene.decided;
+      game.vote = null; scene = null; Camp.save(camp);
+      if (M && M.onVote && v) M.onVote(game, v.id, opt);
+      $('scene').classList.add('hidden'); broadcastAll({ t: 'scene', s: null });
+      return;
+    }
     if (scene && !game.practice) {
       if (scene.def.fate) camp.flags.keshFate = scene.def.fate;
       if (scene.def.flags) Object.assign(camp.flags, scene.def.flags); // choices made during the mission
@@ -511,7 +526,7 @@ export function startHost(app) {
     // objective, banner, hail
     const m = v.mission;
     $('objective').classList.toggle('hidden', !m || !running || !!game.over);
-    if (m) { $('obj-title').textContent = `Mission ${m.num || 1}: ${m.title}`; $('obj-text').textContent = m.objective; }
+    if (m) { $('obj-title').textContent = `Mission ${m.num ?? 1}: ${m.title}`; $('obj-text').textContent = m.objective; }
     $('flash').classList.toggle('hidden', !(m && m.flash) || !!game.over); if (m && m.flash) $('flash').textContent = m.flash;
     $('tv-comms').classList.toggle('hidden', !v.comms);
     if (v.comms) { tvHail.say(v.comms.who || v.comms.from, v.comms.text, { title: v.comms.who ? null : 'Incoming hail' }); tvHail.extra.textContent = 'Science/Ops: answer the hail'; }

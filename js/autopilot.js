@@ -139,6 +139,7 @@ const BOTS = {
     if (s.mission && s.mission.jumpAllowed && s.sci.plot.ready && !ship.spoolUntil) act(s, 'helm', 'jump');
 
     if (b === 'brief') { set(s, 'helm', 'throttle', 0.2); set(s, 'helm', 'turn', 0); return; }
+    if (b === 'hold') { set(s, 'helm', 'throttle', 0); set(s, 'helm', 'turn', 0); return; } // under orders to hold position
     // Talking: while a hail with a real choice is open, or the crew is stalling, hold position so we don't
     // drift into the other ships and start the fight by accident.
     if ((s.comms && s.comms.options && s.comms.options.length > 1) || (s.mission && s.mission.holdFire)) {
@@ -159,6 +160,8 @@ const BOTS = {
       const goal = mem.onTarget ? { x: ship.x + Math.cos(ship.h) * 400, y: ship.y + Math.sin(ship.h) * 400 } : target;
       return fly(s, set, mem, goal, d > 420 ? 0.6 : 0.25);
     }
+    // A mission's destination (Mission 0: the contact we broke course for).
+    if (s.mission && s.mission.navTo && dist(ship, s.mission.navTo) > 300) return fly(s, set, mem, s.mission.navTo, 0.5);
     // Search missions: fly toward the nearest unscanned search site until it's in sensor range, then idle while Science scans.
     const site = (s.sites || []).filter((x) => !x.hidden && !x.scanned).sort((p, q) => dist(ship, p) - dist(ship, q))[0];
     if (site && !s.mission.escortId) {

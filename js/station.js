@@ -119,7 +119,7 @@ export function startStation(app, code, role, onExit) {
 
   // ---- Debrief on the phones: who's talking, then the vote. The Captain paces the hails and makes the call.
   function sceneCover(sc) {
-    if (!sc) { if (coverKind === 'scene') coverKind = null; return; }
+    if (!sc) { if (coverKind === 'scene') cover(null); return; }
     const c = sc.who && CAST[sc.who];
     const head = c && sc.text ? `<div class="sc-who"><img src="${portrait(sc.who)}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.title)}</span></div></div><p class="sc-line">${esc(sc.text)}</p>` : '';
     let body = '';
@@ -132,7 +132,7 @@ export function startStation(app, code, role, onExit) {
            <p class="small">${v.mine ? 'Vote cast. You can still change it. ' : ''}${sc.captain ? 'The Captain makes the final call.' : `Majority decides in ${v.ends}s.`}</p>`);
     } else if (v && v.decided && !sc.text) {
       body = `<h2>${esc(v.q)}</h2><p class="decided">Decision: <b>${esc((v.opts.find((o) => o.id === v.decided) || {}).label || '')}</b></p>`;
-    } else body = `${head}<p class="small">Debrief on the main screen.</p>`;
+    } else body = `${head}<p class="small">On the main screen.</p>`;
     const next = role === 'captain' && sc.text ? '<button class="primary" id="sc-next">Next ▶</button>' : '';
     cover(`<div class="scene-ph">${v && !v.decided ? '' : ''}${body}</div>`, next, 'scene');
     const cv = $('cover');
@@ -298,12 +298,24 @@ export function startStation(app, code, role, onExit) {
     // '@' = Helm's evade result banner, '%' = full-screen alarm on every phone.
     if (text[0] === '@') { window.dispatchEvent(new CustomEvent('helmresult', { detail: text.slice(1) })); if (navigator.vibrate) navigator.vibrate(text.startsWith('@ok') ? 40 : [120, 60, 120]); return; }
     if (text[0] === '%') { alarm(text.slice(1)); return; }
+    if (text[0] === '?') { tip(text.slice(1)); return; }
     let el = document.querySelector('.toast');
     if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
     // A leading '!' marks a split-second cue: big, loud, short.
     const urgent = text[0] === '!'; if (urgent) text = text.slice(1);
     el.textContent = text; el.style.setProperty('--role', info.color); el.classList.remove('hidden'); el.classList.toggle('urgent', urgent);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), urgent ? 1100 : 2200);
+    if (navigator.vibrate) navigator.vibrate(60);
+  }
+
+  // '?' = a how-to tip (Mission 0): stays up long enough to read, tap to close.
+  let tipTimer = null;
+  function tip(text) {
+    let el = document.querySelector('.tip');
+    if (!el) { el = document.createElement('div'); el.className = 'tip'; document.body.appendChild(el); el.onclick = () => el.classList.add('hidden'); }
+    el.innerHTML = `<b>How to</b><span>${esc(text)}</span><i>Tap to close</i>`;
+    el.style.setProperty('--role', info.color); el.classList.remove('hidden');
+    clearTimeout(tipTimer); tipTimer = setTimeout(() => el.classList.add('hidden'), 16000);
     if (navigator.vibrate) navigator.vibrate(60);
   }
 

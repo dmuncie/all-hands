@@ -437,3 +437,9 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .comms .msg { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; min-height: 0; padding-right: 4px; }
 .cover { overflow-y: auto; -webkit-overflow-scrolling: touch; place-items: safe center; }
 .obj.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+
+/* Mission 0 how-to tips: a card under the objective that stays until read */
+.tip { position: fixed; left: 12px; right: 12px; top: 92px; z-index: 19; background: var(--panel2); border: 1px solid var(--role); border-left-width: 5px; border-radius: 12px; padding: 12px 16px; font-size: 17px; line-height: 1.35; box-shadow: 0 8px 30px rgba(0,0,0,.5); display: grid; gap: 4px; }
+.tip b { color: var(--role); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+.tip i { color: var(--mute, #8a97a8); font-size: 12px; font-style: normal; }
+.tip.hidden { display: none; }
