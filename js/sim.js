@@ -635,8 +635,9 @@ export function snapshot(s) {
     t: r1(s.t), mode: s.mode, over: s.over, deb: s.deb || null, gid: s.gid, k: { torpSpeed: ENEMY_TORP_SPEED, evade: EVADE_TIME, hitR: TORP_HIT_R, torpDetect: torpDetect(s), botSci: !!s.botSci },
     ship: { x: r1(ship.x), y: r1(ship.y), h: Math.round(ship.h * 1000) / 1000, v: r1(ship.v), turn: ship.turn, throttle: ship.throttle,
       evading: s.t < ship.evadeUntil, evadeIn: r1(Math.max(0, ship.evadeReadyAt - s.t)), spool: ship.spoolUntil ? r1(ship.spoolUntil - s.t) : 0,
-      jumping: ship.spoolUntil && ship.spoolUntil - s.t < 1.4 ? r1(1 - (ship.spoolUntil - s.t) / 1.4) : 0, gone: !!ship.goneUntil,
-      arrive: ship.arriveAt != null && s.t - ship.arriveAt < 0.9 ? r1((s.t - ship.arriveAt) / 0.9) : 1 },
+      // The sim stops when the mission ends, so a jump caught mid-stretch would freeze behind the end screen: settle it.
+      jumping: !s.over && ship.spoolUntil && ship.spoolUntil - s.t < 1.4 ? r1(1 - (ship.spoolUntil - s.t) / 1.4) : 0, gone: !s.over && !!ship.goneUntil,
+      arrive: !s.over && ship.arriveAt != null && s.t - ship.arriveAt < 0.9 ? r1((s.t - ship.arriveAt) / 0.9) : 1 },
     power: s.power,
     sys: Object.fromEntries(SYSTEMS.map((k) => [k, { dmg: r0(s.sys[k].dmg), heat: r0(s.sys[k].heat), off: r1(Math.max(0, s.sys[k].offlineUntil - s.t)), fire: s.sys[k].fire, fireProg: r1(s.sys[k].fireProg), max: maxPips(s, k), eff: eff(s, k), fx: effectText(s, k) }])),
     teams: s.teams,
@@ -646,7 +647,7 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, jumping: e.jumping ? r1(e.jumping) : 0, arrive: e.arriveAt != null && s.t - e.arriveAt < 0.9 ? r1((s.t - e.arriveAt) / 0.9) : 1, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, jumping: e.jumping && !s.over ? r1(e.jumping) : 0, arrive: !s.over && e.arriveAt != null && s.t - e.arriveAt < 0.9 ? r1((s.t - e.arriveAt) / 0.9) : 1, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
