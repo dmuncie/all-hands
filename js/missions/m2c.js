@@ -123,7 +123,7 @@ function arrive(s) {
   station(s, { ...BASTION, name: 'Bastion Station', model: 'bastion', r: 270, lifeSigns: 2400, scanned: true, scanProg: 1 });
   // Open space: no asteroids (Mission 1 already had a field). The threat is the raid on the freighter.
   // The freighter is slow: about two minutes to Bastion, which is the window Kesh has.
-  m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 20, shield: 80, hull: 170,
+  m.hope = spawnFriendly(s, 'freighter', { x: 90, y: -120, h: -Math.PI / 2, name: 'Kessa Hope', speed: 20, shield: 120, hull: 330,
     cargo: `${m.n} Kessa survivors and a medical team`, route: [{ x: 120, y: -1400 }, { x: 40, y: -2600 }, { x: BASTION.x, y: BASTION.y + 300 }] }).id;
   m.escortId = m.hope; // the autopilot Helm keeps station on this ship
   m.jumpAllowed = false;

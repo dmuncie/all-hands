@@ -10,7 +10,9 @@ export const HULL_PATCH = 75;        // repair teams can patch the hull back up 
 const HULL_PATCH_WAIT = 4;           // seconds without a hull hit before patching works
 const HULL_PATCH_RATE = 0.5;         // hull points a second, per team
 const SHIELD_REGEN_WAIT = 8;         // seconds an enemy goes unhit before its shields come back
-const RESCAN_HEAD = 0.67;            // a rescan starts two thirds done (about 2 s instead of 6)
+const RESCAN_HEAD = 0.67;
+const ENEMY_TOUGH = 1.35;            // enemy hull and shields, times the table below
+const ENEMY_DMG = 1.2;               // damage our ship takes, times what the weapon says            // a rescan starts two thirds done (about 2 s instead of 6)
 
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -22,8 +24,8 @@ let nextId = 1;
 // Enemy types. torp = [min, max] seconds between torpedoes; beam = seconds between beam shots.
 export const TYPES = {
   // The ambush is one cruiser (internal type 'destroyer') and two frigates: about the same total hull and shields as the old two raiders plus an interceptor.
-  destroyer: { name: 'Ironwake Cruiser', turn: 1.3, moves: { orbit: 3, run: 1.5, flank: 2, standoff: 3 }, breakOff: 0.25, shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2 },
-  frigate: { name: 'Ironwake Frigate', turn: 2.2, moves: { orbit: 2.5, run: 3.5, flank: 2, standoff: 1 }, breakOff: 0.5, shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35 },
+  destroyer: { name: 'Ironwake Cruiser', turn: 1.3, moves: { orbit: 3, run: 1.5, flank: 2, standoff: 3 }, breakOff: 0.25, shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2, beam: 5, beamDmg: 8 },
+  frigate: { name: 'Ironwake Frigate', turn: 2.2, moves: { orbit: 2.5, run: 3.5, flank: 2, standoff: 1 }, breakOff: 0.5, shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35, beam: 6, beamDmg: 5, beamR: 420 },
   cruiser: { name: 'Ironwake Dreadnought', turn: 0.7, moves: { orbit: 5, flank: 2, standoff: 3 }, breakOff: 0, shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
   platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
   // Boarding shuttle: flies straight at its target and latches on. One beam or torpedo kills it.
@@ -50,6 +52,7 @@ export function newGame(mode = 'free', { flags = {} } = {}) {
     coolant: { charges: 3, nextAt: 0 },
     shields: { front: 70, aft: 70, up: true },
     hull: 100,
+    balance: { tough: ENEMY_TOUGH, dmg: ENEMY_DMG }, // a mission can soften these (the tutorial does)
     tac: { lock: null, lockProg: 0, freq: 'A', beamCharge: 100, tubes: [{ state: 'loaded', prog: 1 }, { state: 'empty', prog: 0 }], torps: 7 },
     sci: { scan: null, screen: 'tactical', plot: newPlot(), scrambleUntil: 0 },
     enemies: [], friendlies: [], sites: [], torps: [], fx: [], debris: [], relay: null, nextEnemyTorp: 0,
@@ -75,7 +78,7 @@ export function spawnEnemy(s, type, opts = {}) {
   if (x == null) { const a = rand(0, Math.PI * 2); x = s.ship.x + Math.cos(a) * (opts.range || 900); y = s.ship.y + Math.sin(a) * (opts.range || 900); }
   const e = {
     id: 'E' + nextId++, type, name: opts.name || T.name, x, y, h: 0,
-    shield: T.shield, hull: T.hull, maxShield: T.shield, maxHull: T.hull,
+    ...(() => { const k = type === 'pod' ? 1 : s.balance.tough; return { shield: Math.round(T.shield * k), hull: Math.round(T.hull * k), maxShield: Math.round(T.shield * k), maxHull: Math.round(T.hull * k) }; })(),
     freq: FREQS[Math.floor(rand(0, 3))], scanned: false, scanProg: 0,
     orbitAng: Math.atan2(y - s.ship.y, x - s.ship.x), orbitDir: Math.random() < 0.5 ? 1 : -1,
     fireAt: s.t + rand(4, 7), beamAt: s.t + 3, lastHit: -99, dead: false, respawnAt: 0,
@@ -342,6 +345,7 @@ function shieldCycle(s, e) {
 
 export function damageShip(s, dmg, from) {
   s.stats.hits++;
+  dmg = Math.round(dmg * s.balance.dmg);
   const facing = Math.abs(angDiff(s.ship.h, bearing(s.ship, from))) <= Math.PI / 2 ? 'front' : 'aft';
   let rem = dmg;
   if (s.shields.up) {
@@ -620,9 +624,9 @@ export function step(s, dt) {
       s.torps.push({ id: nextId++, owner: 'enemy', x: e.x, y: e.y, h: Math.atan2(ay - e.y, ax - e.x), life: 14, dmg: T.torpDmg, from: { x: e.x, y: e.y }, at: tg === ship ? null : tg.id });
       addLog(s, `${e.name}: torpedo launched`);
     }
-    if (T.beam && s.t >= e.beamAt && dist(e, tg) < 500) {
+    if (T.beam && s.t >= e.beamAt && dist(e, tg) < (T.beamR || 500)) {
       e.beamAt = s.t + T.beam;
-      if (tg === ship) damageShip(s, T.beamDmg, e); else damageFriendly(s, tg, T.beamDmg);
+      if (tg === ship) damageShip(s, T.beamDmg, e); else damageFriendly(s, tg, T.beamDmg * (e.type === 'cruiser' ? 1 : 0.4)); // light beams barely scratch a hauler's armor
       s.fx.push({ k: 'ebeam', x1: e.x, y1: e.y, x2: tg.x, y2: tg.y, until: s.t + 0.35 });
     }
   }

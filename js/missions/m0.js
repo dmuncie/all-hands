@@ -35,6 +35,7 @@ export default {
   blurb: 'A routine patrol on the Teyl border. Learn your stations.',
 
   start(s) {
+    s.balance = { tough: 1, dmg: 1 }; // the tutorial stays gentle
     s.mission.jumpAllowed = false;
     setBeat(s, 'brief', 'Science: answer the hail from Fleet Command.');
     flash(s, 'MISSION 0: OFF THE BOOKS', 5);
