@@ -1,6 +1,6 @@
 // Station: one player's phone. Sends inputs, draws its own slice of the ship.
 import { joinRoom, transportName } from './net.js';
-import { torpEta } from './sim.js';
+import { torpEta, HULL_PATCH } from './sim.js';
 import { fitCanvas, drawTactical, blend } from './draw.js';
 import { CAST, portrait } from './cast.js';
 
@@ -34,7 +34,7 @@ const HOWTO = {
     'Load and fire torpedoes from 2 tubes. You run the shields: raise and drop them (down to dock), and call out their strength. The main screen doesn\'t show the numbers, so the Captain is counting on you.'],
   engineering: ['You split 12 power units across Engines, Weapons, Shields, and Sensors. Everything starts at 2, with 4 spare: decide where they go. Tap + and −, or tap a box.',
     'Each row shows what its power does right now. Sensors set how early Science sees torpedoes coming: starve them and the warning drops to a second. Boxes 5 and 6 are overcharge: big boost, but heat builds. At 100% heat the system shuts down for 10 seconds. Coolant clears heat instantly.',
-    "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system to send a team there; tap again to call it back. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
+    "You have 2 repair teams. Tap Fix 1 or Fix 2 on a system (or the Hull) to send a team there; tap again to call it back. Teams patch the hull only between hits, and only up to 75%. Fires first: a fire keeps heating the system until a team puts it out. You can't see outside the ship, so make the crew tell you what's coming."],
   science: ['You are the eyes. Tap Scan on a contact to learn its type and shield frequency, then tell Tactical. Switching targets pauses the first scan; its progress is kept. Torpedoes show up sooner with more sensor power: if your warning is short, ask Engineering.',
     'Helm can\'t see torpedoes, only you can. When the strip turns red, count it down out loud: "Torpedo! 3, 2, 1!" Helm hits Evade on "1". The strip shows EVADE NOW at the right moment. Answer hails when they come in.',
     'Plot jumps by matching the 3 dials to the sensor readings. You also choose what the main screen shows.'],
@@ -434,7 +434,7 @@ const BUILD = {
         setHTML($('contacts'), s.enemies.filter((e) => range(s, e) <= 900).sort((a, b) => (b.type === 'pod') - (a.type === 'pod')).map((e) => { // boarding shuttles first: they're the emergency
           const locked = s.tac.lock === e.id, prog = locked ? s.tac.lockProg : 0;
           const label = locked ? (prog >= 1 ? 'Locked' : `Locking ${Math.round(prog * 100)}%`) : 'Lock';
-          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
+          return `<div class="contact"><div><b>${e.scanned ? esc(e.name) : e.rescan ? `${esc(e.name)}, frequency ?` : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
             <div class="small">${range(s, e)} m · ${inArc(s, e) ? '<span style="color:var(--good)">in arc</span>' : 'out of arc'} · shield ${e.shield}%</div></div>
             <button class="btn ${locked && prog >= 1 ? 'on' : 'role'}" data-lock="${e.id}">${label}</button></div>`;
         }).join('') || '<p class="small">No contacts in weapons range</p>');
@@ -462,7 +462,12 @@ const BUILD = {
     body.innerHTML = `
       <div class="panel tight engsum"><div class="kv"><span>Spare <b id="spare">0</b></span><span>Cool <b id="cool">3</b><span class="small" id="coolnext"></span></span><span>Hull <b id="hull">100</b></span><span>Shld <b id="sh">70/70</b></span></div>
         <div class="teams" id="teams"></div></div>
-      <div class="panel grow col" id="systems">${SYSTEMS.map((k) => `
+      <div class="panel grow col" id="systems">
+        <div class="sysrow hullrow" data-sys="hull">
+          <div class="top"><div class="nm"><span class="name">Hull</span><span class="st" data-status></span></div></div>
+          <div class="bot"><div class="mini wide">Hull <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
+            <button class="btn sm fix" data-team="0">Fix 1</button><button class="btn sm fix" data-team="1">Fix 2</button></div>
+        </div>${SYSTEMS.map((k) => `
         <div class="sysrow" data-sys="${k}">
           <div class="top"><div class="nm"><span class="name">${k}</span><span class="st" data-status></span></div><button class="btn pm" data-pm="-1">−</button><div class="pips">${[0, 1, 2, 3, 4, 5].map((i) => `<i data-pip="${i}"></i>`).join('')}</div><button class="btn pm" data-pm="1">+</button></div>
           <div class="fx" data-fx></div>
@@ -487,10 +492,22 @@ const BUILD = {
         $('coolnext').textContent = s.coolant.next ? ` +1 in ${s.coolant.next}s` : '';
         // Where each repair team is, in words.
         const cap = (k) => k[0].toUpperCase() + k.slice(1);
-        const job = (k) => !k ? 'idle' : s.sys[k].fire ? `${cap(k)} fire` : s.sys[k].dmg > 0 ? cap(k) : `${cap(k)} done`;
+        const job = (k) => !k ? 'idle' : k === 'hull' ? (s.hull >= HULL_PATCH ? 'Hull patched' : 'Hull') : s.sys[k].fire ? `${cap(k)} fire` : s.sys[k].dmg > 0 ? cap(k) : `${cap(k)} done`;
         setHTML($('teams'), [0, 1].map((i) => `<span class="${s.teams[i] ? 'busy' : ''}">${WRENCH}Team ${i + 1}: ${job(s.teams[i])}</span>`).join(''));
         $('hull').textContent = s.hull; $('sh').textContent = s.shields.up ? `${s.shields.front}/${s.shields.aft}` : 'DOWN';
-        for (const row of body.querySelectorAll('[data-sys]')) {
+        { // the hull: teams patch it between hits, up to HULL_PATCH
+          const row = body.querySelector('.hullrow'), cap = s.hull >= HULL_PATCH;
+          row.querySelector('[data-hp]').style.width = s.hull + '%'; row.querySelector('[data-hpv]').textContent = Math.round(s.hull) + '%';
+          setHTML(row.querySelector('[data-status]'), s.hull < 25 ? '<span class="fire">CRITICAL</span>' : cap ? `<span class="small">patch limit ${HULL_PATCH}%</span>` : '');
+          row.querySelectorAll('[data-team]').forEach((b) => {
+            const here = s.teams[Number(b.dataset.team)] === 'hull';
+            b.classList.toggle('on', here); b.classList.remove('need');
+            b.style.setProperty('--p', here ? Math.round(Math.min(1, s.hull / HULL_PATCH) * 100) + '%' : '0%');
+            const label = here ? (cap ? 'Done' : 'Patching') : `Fix ${Number(b.dataset.team) + 1}`;
+            if (b.textContent !== label) b.textContent = label;
+          });
+        }
+        for (const row of body.querySelectorAll('[data-sys]:not(.hullrow)')) {
           const k = row.dataset.sys, y = s.sys[k];
           const fx = row.querySelector('[data-fx]'); if (fx.textContent !== y.fx) fx.textContent = y.fx;
           row.querySelectorAll('[data-pip]').forEach((p, i) => { p.className = (i < s.power[k] ? 'on ' : '') + (i >= 4 ? 'oc ' : '') + (i >= y.max ? 'x' : ''); });
@@ -617,10 +634,10 @@ const BUILD = {
             <button class="btn ${scanning === st.id ? 'on' : 'role'}" data-scan="${st.id}" ${st.scanned ? 'disabled' : ''}>${st.scanned ? 'Done' : scanning === st.id ? 'Pause' : st.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`; }).join('');
         setHTML($('contacts'), relayRow + siteRows + friendRows + s.enemies.map((e) => {
           const r = range(s, e), inR = r <= s.sci.range;
-          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
+          return `<div class="contact"><div><b>${e.scanned ? `${esc(e.name)}, frequency ${e.freq}` : e.rescan ? `${esc(e.name)}, frequency changed` : 'Unknown contact'}${e.status ? ` (${e.status})` : ''}</b>
             <div class="small">${r} m · ${e.scanned ? `hull ${pct(e.hull, e.maxHull)}% · shields ${pct(e.shield, e.maxShield)}%` : inR ? `scan ${Math.round(e.scanProg * 100)}%` : 'out of sensor range'}</div>
             <div class="bar" style="margin-top:4px">${e.scanned ? `<i class="${hpClass(pct(e.hull, e.maxHull))}" style="width:${pct(e.hull, e.maxHull)}%"></i>` : `<i style="width:${Math.round(e.scanProg * 100)}%"></i>`}</div></div>
-            <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
+            <button class="btn ${scanning === String(e.id) ? 'on' : 'role'}" data-scan="${e.id}" ${e.scanned ? 'disabled' : ''}>${e.scanned ? 'Done' : scanning === String(e.id) ? 'Pause' : e.rescan ? 'Rescan' : e.scanProg > 0 ? 'Resume' : 'Scan'}</button></div>`;
         }).join('') || (relayRow || friendRows || siteRows ? '' : '<p class="small">No contacts</p>'));
         body.querySelectorAll('[data-screen]').forEach((b) => b.classList.toggle('on', b.dataset.screen === s.sci.screen));
         const p = s.sci.plot;

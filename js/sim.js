@@ -5,6 +5,12 @@ import { missionStart, missionStep, missionOnJump, missionOnComms } from './miss
 export const SYSTEMS = ['engines', 'weapons', 'shields', 'sensors'];
 export const REACTOR = 12;
 const FREQS = ['A', 'B', 'C'];
+// Fight length and pressure (tuned with tests/balance.mjs)
+export const HULL_PATCH = 75;        // repair teams can patch the hull back up to this much, no further
+const HULL_PATCH_WAIT = 4;           // seconds without a hull hit before patching works
+const HULL_PATCH_RATE = 0.5;         // hull points a second, per team
+const SHIELD_REGEN_WAIT = 8;         // seconds an enemy goes unhit before its shields come back
+const RESCAN_HEAD = 0.67;            // a rescan starts two thirds done (about 2 s instead of 6)
 
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -218,7 +224,7 @@ export function applyInput(s, role, a, v) {
     case 'team': {
       const { i, sys } = v || {};
       if (i !== 0 && i !== 1) break;
-      s.teams[i] = SYSTEMS.includes(sys) ? sys : null; did(s, role, s.teams[i] ? `Fix ${i + 1} repairing ${sys}` : `Fix ${i + 1} standing by`); break;
+      s.teams[i] = SYSTEMS.includes(sys) || sys === 'hull' ? sys : null; did(s, role, s.teams[i] ? `Fix ${i + 1} repairing ${sys}` : `Fix ${i + 1} standing by`); break;
     }
     case 'coolant':
       if (!SYSTEMS.includes(v)) break;
@@ -303,6 +309,7 @@ export function damageEnemy(s, e, dmg, byFriend = false) {
   if (e.dormant) { e.dormant = false; e.hidden = false; }
   const absorbed = Math.min(e.shield, dmg);
   e.shield -= absorbed; e.hull -= dmg - absorbed;
+  if (e.maxShield > 0 && e.shield <= 0) e.broke = true; // knocked flat: it will come back on a new frequency
   if (e.hull <= 0) {
     e.dead = true; e.respawnAt = s.t + 8; if (!byFriend) { if (e.type === 'pod') s.stats.podKills = (s.stats.podKills || 0) + 1; else s.stats.kills++; }
     explode(s, e, e.id);
@@ -310,6 +317,27 @@ export function damageEnemy(s, e, dmg, byFriend = false) {
     if (s.tac.lock === e.id) { s.tac.lock = null; s.tac.lockProg = 0; }
     if (s.sci.scan === e.id) s.sci.scan = null;
   }
+}
+
+// An enemy whose shields we knocked flat brings them back up on a new frequency, so Science has to scan again.
+// Frigates do it once a fight, cruisers and the Dreadnought every time. A 2 second warning comes first.
+const CYCLES = { frigate: 1, destroyer: 99, cruiser: 99 };
+function shieldCycle(s, e) {
+  if (e.cycleAt && s.t >= e.cycleAt) {
+    e.cycleAt = 0; e.cycles = (e.cycles || 0) + 1; s.stats.cycles = (s.stats.cycles || 0) + 1;
+    const old = e.freq; e.freq = FREQS.filter((q) => q !== old)[Math.floor(rand(0, FREQS.length - 1))];
+    if (e.scanned) { e.scanned = false; e.scanProg = RESCAN_HEAD; } // Science already has the profile: a short rescan
+    if (s.sci.scan === e.id) s.sci.scan = null; // Science has to start the rescan
+    addLog(s, `${e.name} shields back up on a new frequency. Rescan needed`);
+    tell(s, 'science', `!Rescan ${e.name}: new shield frequency`); tell(s, 'tactical', `${e.name} changed shield frequency`);
+    return;
+  }
+  if (!e.broke || e.cycleAt || e.dead || s.t - e.lastHit < SHIELD_REGEN_WAIT) return;
+  e.broke = false;
+  if ((e.cycles || 0) >= (CYCLES[e.type] || 0)) return;
+  e.cycleAt = s.t + 2;
+  addLog(s, `${e.name} cycling shield frequency`);
+  tell(s, 'science', `!${e.name} is cycling shield frequency`); tell(s, 'tactical', `${e.name} is cycling shield frequency`);
 }
 
 export function damageShip(s, dmg, from) {
@@ -321,10 +349,19 @@ export function damageShip(s, dmg, from) {
     if (a > 0) s.fx.push({ k: 'shield', side: facing, until: s.t + 0.45, d: 0.45 });
   }
   if (rem > 0) {
-    s.hull = Math.max(0, s.hull - rem);
+    s.hull = Math.max(0, s.hull - rem); s.ship.lastHullHit = s.t;
     const k = SYSTEMS[Math.floor(rand(0, 4))];
     s.sys[k].dmg = Math.min(100, s.sys[k].dmg + rem * 0.8);
     addLog(s, `Hull hit, ${facing} side. ${k} damaged`);
+    // A badly hurt ship loses systems for a moment with each hit.
+    if (s.hull < 50 && s.hull > 0 && Math.random() < 0.35) {
+      s.sys[k].offlineUntil = Math.max(s.sys[k].offlineUntil, s.t + 4);
+      addLog(s, `${k} knocked offline!`);
+    }
+    if (s.hull < 25 && s.hull > 0 && !s.hullCritical) {
+      s.hullCritical = true; addLog(s, 'HULL CRITICAL');
+      for (const r of ['helm', 'tactical', 'engineering', 'science', 'captain']) tell(s, r, '%HULL CRITICAL');
+    }
     if (rem > 5 && Math.random() < 0.3) startFire(s, k);
     if (s.hull <= 0) { s.over = { result: 'destroyed', at: s.t }; addLog(s, 'Ship destroyed'); }
   } else addLog(s, `${facing === 'front' ? 'Front' : 'Aft'} shield hit`);
@@ -360,6 +397,11 @@ export function step(s, dt) {
   }
   for (const k of s.teams) {
     if (!k) continue;
+    if (k === 'hull') { // patching the hull: only between hits, and only back up to HULL_PATCH
+      if (s.t - (ship.lastHullHit || -99) > HULL_PATCH_WAIT && s.hull < HULL_PATCH) s.hull = Math.min(HULL_PATCH, s.hull + HULL_PATCH_RATE * dt);
+      if (s.hull > 35) s.hullCritical = false; // the alarm can sound again if we drop back under 25
+      continue;
+    }
     const y = s.sys[k];
     if (y.fire) { y.fireProg += dt / 8; if (y.fireProg >= 1) { y.fire = false; y.fireProg = 0; addLog(s, `Fire in ${k} out`); } }
     else y.dmg = Math.max(0, y.dmg - 2 * dt);
@@ -529,6 +571,7 @@ export function step(s, dt) {
       continue;
     }
     if (e.held) { if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt); continue; } // surrendered: powered down, holding position
+    shieldCycle(s, e);
     const tg = targetOf(s, e);
     if (e.type === 'pod') { // boarding shuttle: straight at the target, latch on at contact
       const a = bearing(e, tg); e.h = a; e.x += Math.cos(a) * T.speed * dt; e.y += Math.sin(a) * T.speed * dt;
@@ -559,7 +602,7 @@ export function step(s, dt) {
         if (dd < rr) { const a = bearing(rock, e); e.x = rock.x + Math.cos(a) * rr; e.y = rock.y + Math.sin(a) * rr; }
       }
     } else e.h = bearing(e, tg);
-    if (s.t - e.lastHit > 4) e.shield = Math.min(e.maxShield, e.shield + 3 * dt);
+    if (s.t - e.lastHit > SHIELD_REGEN_WAIT) e.shield = Math.min(e.maxShield, e.shield + Math.max(3, e.maxShield / 15) * dt);
     if (e.passive) continue;
     // Wind-up: TORP_ARM seconds before launch the enemy is visibly "arming" (Science can call it).
     // Only one enemy launch per TORP_SPACING seconds, reserved when the wind-up starts.
@@ -647,7 +690,7 @@ export function snapshot(s) {
     tac: { lock: s.tac.lock, lockProg: r1(s.tac.lockProg), freq: s.tac.freq, beam: r0(s.tac.beamCharge), tubes: s.tac.tubes.map((t) => ({ state: t.state, prog: r1(t.prog) })), torps: s.tac.torps },
     sci: { scan: s.sci.scan, screen: s.sci.screen, range: sensorRange(s),
       plot: { dials: s.sci.plot.dials, ready: s.sci.plot.ready, target: plotHidden ? null : s.sci.plot.target, why: plotHidden ? (s.t < s.sci.scrambleUntil ? 'Jump interference. Readings unstable' : 'Sensors too weak. Need Sensors at 2+') : null } },
-    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, jumping: e.jumping && !s.over ? r1(e.jumping) : 0, arrive: !s.over && e.arriveAt != null && s.t - e.arriveAt < 0.9 ? r1((s.t - e.arriveAt) / 0.9) : 1, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
+    enemies: s.enemies.filter((e) => !e.dead && !e.hidden).map((e) => ({ id: e.id, type: e.type, name: e.name, x: r0(e.x), y: r0(e.y), h: r1(e.h), shield: r0(e.shield), hull: r0(e.hull), maxHull: e.maxHull, maxShield: e.maxShield, scanned: e.scanned, rescan: !e.scanned && !!e.cycles, scanProg: r1(e.scanProg), freq: e.scanned ? e.freq : null, passive: e.passive || e.fleeing, jumping: e.jumping && !s.over ? r1(e.jumping) : 0, arrive: !s.over && e.arriveAt != null && s.t - e.arriveAt < 0.9 ? r1((s.t - e.arriveAt) / 0.9) : 1, status: e.surrender ? 'surrendering' : e.fleeing ? 'retreating' : e.passive ? 'holding fire' : null, arming: !!e.armed })),
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),

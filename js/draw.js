@@ -171,7 +171,7 @@ export function drawTactical(ctx, W, H, v, opt) {
     }
     if (e.arming && opt.labels) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(x, y, size * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; }
     if (opt.labels) {
-      label(e.status ? `${e.scanned ? e.name : 'Contact'} (${e.status})` : e.scanned ? `${e.name} [${e.freq}]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
+      label(e.status ? `${e.scanned || e.rescan ? e.name : 'Contact'} (${e.status})` : e.scanned ? `${e.name} [${e.freq}]` : e.rescan ? `${e.name} [?]` : 'Unknown', x + size * 0.6 + 4, y - 8, '#e6edf7');
       if (!opt.compact) { ctx.fillStyle = '#8797ad'; ctx.fillText(`S${e.shield} H${e.hull}`, x + size * 0.6 + 4, y + 8); }
     }
   }

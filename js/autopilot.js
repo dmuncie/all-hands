@@ -2,7 +2,7 @@
 // They act only through applyInput, the same door human players use, so they
 // follow every rule. They react on a delay and miss sometimes on purpose, and
 // they call out what they do so a solo human still feels like part of a crew.
-import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, torpDetect, dist, bearing, angDiff, tell, addLog } from './sim.js';
+import { applyInput, eff, sensorRange, SYSTEMS, BEAM_RANGE, LOCK_RANGE, ENEMY_TORP_SPEED, EVADE_TIME, TORP_HIT_R, shieldMax, did, torpEta, torpDetect, dist, bearing, angDiff, tell, addLog, HULL_PATCH } from './sim.js';
 
 const ROLE_NAME = { helm: 'Helm', tactical: 'Tactical', engineering: 'Engineering', science: 'Science' };
 // Seconds between decisions per station: slow enough to feel human.
@@ -235,6 +235,7 @@ const BOTS = {
     const fires = SYSTEMS.filter((k) => s.sys[k].fire);
     const hurt = SYSTEMS.filter((k) => !s.sys[k].fire && s.sys[k].dmg > 15).sort((a, b) => s.sys[b].dmg - s.sys[a].dmg);
     const want = [...fires, ...hurt].slice(0, 2);
+    if (want.length < 2 && s.hull < HULL_PATCH) want.push('hull'); // a free team patches the hull
     [0, 1].forEach((i) => { if (s.teams[i] !== (want[i] || null)) act(s, 'engineering', 'team', { i, sys: want[i] || null }); });
     fires.forEach((k) => say('tactical', 'fire-' + k + Math.floor(s.t / 30), `Engineering (autopilot): fire in ${k}, repair team on it`));
 
