@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // Player: Accord light cruiser. Enemies are the Ironwake faction. The sim calls the Dreadnought 'cruiser'.
-const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter', flagship: 'flagship' };
+const SHIP_FILES = { player: 'player', destroyer: 'destroyer', frigate: 'frigate', cruiser: 'dreadnought', corvette: 'corvette', gunboat: 'gunboat', freighter: 'freighter', flagship: 'flagship', pod: 'shuttle_iw', shuttle_iw: 'shuttle_iw', shuttle_ac: 'shuttle_ac' };
 const ROCK_FILES = ['binary', 'cratered', 'potato', 'shard'].flatMap((shape) => ['carbon', 'metalvein', 'silicate'].map((kind) => `asteroids/${shape}_${kind}`));
 // relay: the Accord relay ring. bastion: Bastion Station, the Accord starbase. sentry: Ironwake torpedo sentry.
 const PROP_FILES = ['relay', 'sentry', 'bastion'];
@@ -23,9 +23,9 @@ const ENGINES = {
   flagship: [-1, 1].flatMap((s) => [[s * 0.12, 0.023, -0.47, 0.8], [s * 0.12, -0.054, -0.47, 0.8]]),
   cruiser: [[0, 0.075], [-0.101, 0.026], [0.101, 0.026], [0, -0.038], [-0.101, -0.09], [0.101, -0.09], [0, -0.135]].map(([x, y]) => [x, y, -0.49, 0.32]),
 };
-const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80, corvette: 56, gunboat: 74, freighter: 62, flagship: 200 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
+const PX = { player: 72, destroyer: 72, frigate: 50, cruiser: 190, platform: 80, corvette: 56, gunboat: 74, freighter: 62, flagship: 200, pod: 34, shuttle_iw: 36, shuttle_ac: 36 }; // the sentry is 55 m at true scale; drawn bigger so its launcher head reads from above
 // Size in world units for the forward (out the window) view.
-const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55, corvette: 60, gunboat: 80, freighter: 70, flagship: 250 };
+const FWD = { destroyer: 80, frigate: 55, cruiser: 240, platform: 55, corvette: 60, gunboat: 80, freighter: 70, flagship: 250, pod: 24, shuttle_iw: 24, shuttle_ac: 24 };
 
 const HULL_GLOW = 0.3;  // lets the hull paint show in the dark so ships read against the rocks
 const ROCK_SHADE = 0.75; // asteroids a touch darker than the ships
@@ -132,7 +132,7 @@ export async function createView3D(canvas, base = 'models/') {
 
   // Ship templates: yaw group -> bank group -> normalized model. The models' bows point to -Z; turn them to +Z.
   const shipTpl = {};
-  for (const [k, f] of Object.entries(SHIP_FILES)) { const m = tame(loaded[f], HULL_GLOW); m.rotation.y = Math.PI; shipTpl[k] = normalize(m); }
+  for (const [k, f] of Object.entries(SHIP_FILES)) { const m = tame(loaded[f].clone(true), HULL_GLOW); /* clone: two types can share one file */ m.rotation.y = Math.PI; shipTpl[k] = normalize(m); }
   const glowTex = glowTexture();
   // tint: repaint (multiplies the texture), e.g. worn civilian freighters. blue: Accord-style engine glow.
   function makeShip(type, { tint = null, blue = type === 'player' } = {}) {
@@ -393,7 +393,6 @@ export async function createView3D(canvas, base = 'models/') {
     // enemies
     const seen = new Set();
     for (const e of v.enemies || []) {
-      if (e.type === 'pod') continue; // boarding shuttles are drawn on the 2D layer
       seen.add(e.id);
       let g = ships.get(e.id);
       // ids restart every game (E1, E2...), so a remembered model may belong to a different ship type: rebuild it
@@ -434,6 +433,17 @@ export async function createView3D(canvas, base = 'models/') {
     for (const f of v.fx || []) if (f.id != null && !fxDone.has(f.id) && f.eid != null) { // wrecks and jump outlines need the model, so before removal
       if (f.k === 'boom') { fxDone.add(f.id); spawnBoom(f, t, forward, size); }
       else if (f.k === 'jumpout') { fxDone.add(f.id); spawnJump(f, t, true); }
+    }
+    // a shuttle crossing over: Kesh's (Ironwake) or Ven's (Accord)
+    if (v.shuttle) {
+      const type = v.shuttle.kind === 'ac' ? 'shuttle_ac' : 'shuttle_iw';
+      seen.add('shuttle');
+      let g = ships.get('shuttle');
+      if (g && g.userData.type !== type) { scene.remove(g); ships.delete('shuttle'); g = null; }
+      if (!g) { g = makeShip(type, { blue: type === 'shuttle_ac' }); g.userData.type = type; ships.set('shuttle', g); scene.add(g); }
+      g.position.set(v.shuttle.x, 0, v.shuttle.y); g.scale.setScalar(forward ? FWD[type] : size(PX[type]));
+      g.rotation.y = yawOf(v.shuttle.h || 0);
+      for (const gl of g.userData.glows || []) gl.scale.setScalar(0.2 * gl.userData.k);
     }
     for (const [id, g] of ships) if (!seen.has(id)) { scene.remove(g); ships.delete(id); }
 

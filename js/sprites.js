@@ -16,6 +16,8 @@ const multi = (polys) => { const p = new Path2D(); for (const a of polys) { p.mo
 const SH = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, { hull: multi(v.hull), top: multi(v.top) }]));
 // Engine nozzles (x, y) in the same space, measured from the models' rear views.
 const NOZZLES = {
+  shuttle_iw: [[-0.92, 0.22], [-0.92, -0.22]],
+  shuttle_ac: [[-0.95, 0.22], [-0.95, -0.22]],
   player: [[-0.92, 0.112], [-0.92, -0.112], [-0.92, 0.292], [-0.92, -0.292]],
   destroyer: [[-0.94, 0.17], [-0.94, -0.17], [-0.94, 0.29], [-0.94, -0.29], [-0.94, 0.16], [-0.94, -0.16]],
   frigate: [0.368, 0.18, 0.376, 0.256].flatMap((y) => [[-0.94, y], [-0.94, -y]]),
@@ -67,7 +69,7 @@ export function drawEnemy(ctx, x, y, h, type, size, o = {}) {
     ctx.fillStyle = on ? '#ff3b3b' : '#5a1a1a'; ctx.beginPath(); ctx.arc(0, 0, 0.12, 0, Math.PI * 2); ctx.fill();
     ctx.restore(); return;
   }
-  const key = type === 'cruiser' ? 'dreadnought' : SH[type] ? type : 'frigate';
+  const key = type === 'cruiser' ? 'dreadnought' : type === 'pod' ? 'shuttle_iw' : SH[type] ? type : 'frigate';
   const fl = 0.22 + 0.08 * Math.sin(t * 35 + x);
   if (!passive) flames(ctx, NOZZLES[key], fl, key === 'dreadnought' ? 0.02 : 0.045, 'rgba(255, 140, 70, 0.85)', '#ff6b4a', o.lite);
   if (key === 'dreadnought') {
@@ -92,6 +94,15 @@ export function drawFriendly(ctx, x, y, h, type, size, o = {}) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(size / 2, size / 2); ctx.lineWidth = 1.5 / size;
   if (o.moving) flames(ctx, [[-0.98, 0.08], [-0.98, -0.08]], 0.16 + 0.05 * Math.sin(t * 30 + x), 0.04, fringe ? 'rgba(255, 190, 120, 0.8)' : 'rgba(120, 210, 255, 0.85)', fringe ? '#ffb070' : '#5cc8ff', o.lite);
   hullDraw(ctx, sh, fringe ? '#8a7a62' : '#9fb0c4', fringe ? '#c9b48e' : '#e6eef7', fringe ? '#e0b070' : '#5cc8ff');
+  ctx.restore();
+}
+
+// A shuttle crossing over: Kesh's in Ironwake rust, Ven's in Accord white.
+export function drawShuttle(ctx, x, y, h, kind, size, o = {}) {
+  const ac = kind === 'ac', key = ac ? 'shuttle_ac' : 'shuttle_iw', sh = SH[key]; if (!sh) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(size / 2, size / 2); ctx.lineWidth = 1.5 / size;
+  flames(ctx, NOZZLES[key], 0.2 + 0.06 * Math.sin((o.t || 0) * 30 + x), 0.05, ac ? 'rgba(120, 210, 255, 0.85)' : 'rgba(255, 140, 70, 0.85)', ac ? '#5cc8ff' : '#ff6b4a', o.lite);
+  if (ac) hullDraw(ctx, sh, '#9fb0c4', '#e6eef7', '#5cc8ff'); else hullDraw(ctx, sh, '#7a3329', '#b8533f', '#ff8a3d');
   ctx.restore();
 }
 

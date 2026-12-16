@@ -173,7 +173,7 @@ function sendShuttle(s) {
   const m = s.mission, w = liveFriendly(s, m.warden);
   if (m.shuttleSent || !w) return;
   m.shuttleSent = true;
-  s.shuttle = { x: w.x, y: w.y, label: "Ven's shuttle" };
+  s.shuttle = { x: w.x, y: w.y, label: "Ven's shuttle", kind: 'ac' };
 }
 
 // Ven's shuttle flies across to us. When it docks, she's on the bridge and the search begins.

@@ -698,7 +698,7 @@ export function snapshot(s) {
     // Enemy torpedoes only show up once inside detection range (set by Engineering's sensor power).
     friendlies: s.friendlies.filter((fr) => !fr.hidden).map((fr) => ({ id: fr.id, type: fr.type, name: fr.name, side: fr.side, x: r1(fr.x), y: r1(fr.y), h: Math.round(fr.h * 1000) / 1000, v: r1(fr.v),
       hull: Math.round(fr.hull), maxHull: fr.maxHull, shield: Math.round(fr.shield), maxShield: fr.maxShield, dead: fr.dead, scanned: fr.scanned, scanProg: Math.round(fr.scanProg * 100) / 100, cargo: fr.scanned ? fr.cargo : null, tint: fr.tint })),
-    shuttle: s.shuttle ? { x: r1(s.shuttle.x), y: r1(s.shuttle.y), h: Math.round((s.shuttle.h || 0) * 100) / 100, label: s.shuttle.label || null } : null,
+    shuttle: s.shuttle ? { x: r1(s.shuttle.x), y: r1(s.shuttle.y), h: Math.round((s.shuttle.h || 0) * 100) / 100, label: s.shuttle.label || null, kind: s.shuttle.kind || 'iw' } : null,
     torps: s.torps.filter((p) => p.owner !== 'enemy' || dist(p, ship) <= torpDetect(s)).map((p) => ({ id: p.id, o: p.owner === 'ship' ? 's' : 'e', x: r1(p.x), y: r1(p.y), h: Math.round(p.h * 1000) / 1000, life: r1(p.life) })),
     fx: s.fx.map((x) => ({ ...x, until: undefined, x: x.x != null ? r0(x.x) : undefined, y: x.y != null ? r0(x.y) : undefined })),
     debris: s.debris,

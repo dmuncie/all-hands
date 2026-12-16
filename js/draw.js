@@ -1,6 +1,6 @@
 // Canvas drawing shared by the main screen and the phone screens.
 import { torpEta } from './sim.js';
-import { drawPlayer, drawEnemy, drawFriendly, drawRelay, drawDebris, drawBoom, drawShieldHit, drawExplosion, drawJump } from './sprites.js';
+import { drawPlayer, drawEnemy, drawFriendly, drawRelay, drawDebris, drawBoom, drawShieldHit, drawExplosion, drawJump, drawShuttle } from './sprites.js';
 
 // Effects run on this screen's own clock from the moment it first sees them (by id), so they animate smoothly
 // on phones too, whose snapshots don't carry the sim's timers. wait: a delayed start (chain explosions).
@@ -96,10 +96,7 @@ export function drawTactical(ctx, W, H, v, opt) {
   }
   if (v.shuttle) { // a shuttle crossing over (Kesh surrendering, Ven coming aboard)
     const [x, y] = P(v.shuttle), h = v.shuttle.h || 0;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(1.7, 1.7);
-    ctx.fillStyle = 'rgba(255, 170, 90, .35)'; ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-18, 0); ctx.lineTo(-5, 3); ctx.fill();
-    ctx.fillStyle = '#f2f5fa'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 4.5); ctx.closePath(); ctx.fill();
-    ctx.restore();
+    if (!D3) drawShuttle(ctx, x, y, h, v.shuttle.kind, big ? 30 : 24, { t: now, lite: LITE });
     if (opt.labels) { ctx.font = '13px Chakra Petch, sans-serif'; ctx.fillStyle = '#ffc9a0'; ctx.fillText(v.shuttle.label || "Kesh's shuttle", x + 10, y - 8); }
   }
   for (const p of v.torps || []) {
@@ -148,11 +145,7 @@ export function drawTactical(ctx, W, H, v, opt) {
   for (const e of v.enemies || []) {
     const [x, y] = P(e);
     if (e.type === 'pod') { // boarding shuttle: small, fast, red-orange; Tactical can lock and beam it
-      const h = e.h || 0;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.scale(big ? 1.9 : 1.5, big ? 1.9 : 1.5);
-      ctx.fillStyle = 'rgba(255, 110, 70, .4)'; ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-16, 0); ctx.lineTo(-5, 3); ctx.fill();
-      ctx.fillStyle = '#ff7a4a'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 4.5); ctx.closePath(); ctx.fill();
-      ctx.restore();
+      if (!D3) drawEnemy(ctx, x, y, e.h || 0, 'pod', big ? 26 : 20, { t: now, lite: LITE });
       if (opt.labels && !opt.blipsOnly) label('Boarding shuttle', x + 12, y - 8, '#ffb08a');
       continue;
     }
