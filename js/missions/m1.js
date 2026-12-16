@@ -72,8 +72,8 @@ export default {
         if (since > 10 && !m.callAt) {
           m.callAt = s.t;
           s.vote = { id: 'm1-call', lines: [
-            { who: 'rell', text: 'Any ship, this is Kessa Relay. Ironwake raiders in the field. There are 12 of us here. Please, anyone.' },
-            { who: 'vasko', text: "Captain, stand down. A patrol is already on its way to Kessa. Don't ask questions and follow your orders, Captain!" }],
+            { who: 'rell', text: 'Mayday, mayday, mayday, this is Kessa Relay. Ironwake raiders have attacked. There are 12 of us here. Please, anyone.' },
+            { who: 'vasko', text: "Stand down. A patrol is already on its way to Kessa. Don't ask questions and follow your orders, Captain!" }],
             vote: { id: 'answeredCall', q: "Answer the distress call, or follow Vasko's orders?", fallback: 'answer', secs: 30,
               opts: [{ id: 'answer', label: 'Answer the call' }, { id: 'follow', label: 'Follow orders' }] },
             after: {
@@ -92,7 +92,7 @@ export default {
         if (since > 60 && !m.rellCall) {
           m.rellCall = true;
           hail(s, { id: 'rell', from: 'Chief Rell, open channel', who: 'rell', expires: 14,
-            text: 'This is Chief Rell. There is no patrol. Four of us made it to the escape pods. If anyone is out there, please.', options: [{ id: 'ack', label: 'We are coming' }] });
+            text: 'This is Chief Rell. Nobody has responded to our call for help. Four of us are still alive. If anyone is out there, please.', options: [{ id: 'ack', label: 'We are coming' }] });
           addLog(s, 'No patrol on sensors. Plotting a jump to Kessa.');
           toBrief(s);
         }
@@ -182,7 +182,7 @@ export default {
         { who: 'vasko', text: fate === 'prisoner' ? 'Good work out there. And you brought me something we can use: an Ironwake captain, alive.'
           : 'Good work out there. A victory and your crew pulled Captain Kesh out of an escape pod. An Ironwake captain, alive.' },
         { who: 'vasko', text: 'She will stand trial at Bastion Station, in public. The fringe worlds need to see what rebellion costs. Bring her in.' },
-        { who: 'kesh', text: fate === 'prisoner' ? 'A show trial. You know what happens to me and my crew once the cameras are off.' : 'You already destroyed my ship. Now he wants to put me on display, as what happens when you stand up for freedom.' },
+        { who: 'kesh', text: fate === 'prisoner' ? 'A show trial. You know what happens to me and my crew once the cameras are off.' : 'You already destroyed my ship. Now he wants to put me on display, that’s what happens when you stand up for freedom.' },
         { who: 'kesh', text: 'I surrendered to you, Captain, not to him. Give me a shuttle and a head start, and I will pull my crew out of this war.' }],
       vote: { id: 'kesh', q: 'What do we do with Captain Kesh?', fallback: 'handover',
         opts: [{ id: 'handover', label: 'Hand her over at Bastion Station' }, { id: 'release', label: 'Give her a shuttle and let her go' }] },
