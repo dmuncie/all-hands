@@ -139,10 +139,10 @@ export default {
         const plat = byId(s, m.platform);
         if (!m.platformAwake && (s.dock.prog > 0 || s.dock.docked)) {
           m.platformAwake = true;
-          if (plat && !plat.dead) { wake(s, [m.platform], [4, 4]); addLog(s, 'Stealth sentry decloaking behind the relay!'); flash(s, 'STEALTH SENTRY DECLOAKING'); }
+          if (plat && !plat.dead) { wake(s, [m.platform], [1.5, 1.5]); addLog(s, 'Stealth sentry decloaking behind the relay!'); flash(s, 'STEALTH SENTRY DECLOAKING'); }
         }
         const sentryUp = plat && !plat.dead && m.platformAwake;
-        if (dockTransfer(s, dt, { secs: m.late ? 25 : 45, label: 'Transferring survivors', threat: sentryUp })) {
+        if (dockTransfer(s, dt, { secs: m.late ? 22 : 35, label: 'Transferring survivors', threat: sentryUp })) {
           s.stats.survivors = s.relay.lifeSigns;
           addLog(s, `All ${s.relay.lifeSigns} survivors aboard. Undocking`);
           startEscape(s);

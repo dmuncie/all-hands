@@ -27,7 +27,7 @@ export const TYPES = {
   destroyer: { name: 'Ironwake Cruiser', turn: 1.3, moves: { orbit: 3, run: 1.5, flank: 2, standoff: 3 }, breakOff: 0.25, shield: 120, hull: 120, speed: 75, orbitR: 400, orbitW: 0.18, torp: [10, 14], torpDmg: 22, dodge: 0.2, beam: 5, beamDmg: 8 },
   frigate: { name: 'Ironwake Frigate', turn: 2.2, moves: { orbit: 2.5, run: 3.5, flank: 2, standoff: 1 }, breakOff: 0.5, shield: 70, hull: 70, speed: 115, orbitR: 320, orbitW: 0.32, torp: [9, 13], torpDmg: 15, dodge: 0.35, beam: 6, beamDmg: 5, beamR: 420 },
   cruiser: { name: 'Ironwake Dreadnought', turn: 0.7, moves: { orbit: 5, flank: 2, standoff: 3 }, breakOff: 0, shield: 400, hull: 500, speed: 55, orbitR: 380, orbitW: 0.12, torp: [7, 9], torpDmg: 24, dodge: 0, beam: 4, beamDmg: 14 },
-  platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0 },
+  platform: { name: 'Stealth Sentry', shield: 60, hull: 60, speed: 0, orbitR: 0, orbitW: 0, torp: [9, 12], torpDmg: 12, dodge: 0, beam: 5, beamDmg: 2, beamR: 600 },
   // Boarding shuttle: flies straight at its target and latches on. One beam or torpedo kills it.
   pod: { name: 'Boarding shuttle', shield: 0, hull: 14, speed: 62, orbitR: 0, orbitW: 0, torp: [999, 999], torpDmg: 0, dodge: 0 },
 };

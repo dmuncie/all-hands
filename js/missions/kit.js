@@ -45,7 +45,7 @@ export function placeShip(s, x = 0, y = 0, h = -Math.PI / 2, v = 20) { Object.as
 // Spawn a hidden group that waits until wake() is called. specs: [{ type, x, y, ...extra }]
 export function lurk(s, specs) { return specs.map((sp) => spawnEnemy(s, sp.type, { dormant: true, hidden: true, ...sp }).id); }
 export function wake(s, ids, delay = [3, 6]) {
-  for (const e of byIds(s, ids)) { e.dormant = false; e.hidden = false; e.cloaked = false; e.fireAt = s.t + rand(delay[0], delay[1]); }
+  for (const e of byIds(s, ids)) { e.dormant = false; e.hidden = false; e.cloaked = false; e.fireAt = s.t + rand(delay[0], delay[1]); e.beamAt = Math.max(e.beamAt || 0, e.fireAt); }
 }
 export const byId = (s, id) => s.enemies.find((e) => e.id === id);
 export const byIds = (s, ids) => (ids || []).map((id) => byId(s, id)).filter(Boolean);
