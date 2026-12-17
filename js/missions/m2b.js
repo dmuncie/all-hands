@@ -28,7 +28,7 @@ export default {
   blurb: "Commander Ven is coming to check the story about Kesh's shuttle.",
 
   start(s) {
-    s.balance = { tough: 1.5, dmg: 2 }; // three frigates and a friendly gunboat: they hit harder to make it a fight
+    s.balance = { tough: 1.5, dmg: 2.5 }; // three frigates and a friendly gunboat: they hit harder to make it a fight
     setBeat(s, 'brief', 'Science: plot the jump to Kessa. Engineering: Engines 3+. Helm: jump.');
     flash(s, 'MISSION 2: INSPECTION', 5);
     hail(s, { id: 'brief', from: 'Fleet Command', who: 'vasko',

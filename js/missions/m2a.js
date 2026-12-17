@@ -13,6 +13,7 @@ export default {
   blurb: 'Deliver Captain Kesh to Bastion Station to stand trial.',
 
   start(s) {
+    s.balance = { tough: 1.35, dmg: 1.45 }; // tuned with tests/balance.mjs
     s.stats.prisonerAboard = true;
     setBeat(s, 'brief', 'Science: plot the jump to Bastion. Engineering: Engines 3+. Helm: jump.');
     flash(s, 'MISSION 2: BASTION RUN', 5);

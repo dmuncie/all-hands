@@ -596,6 +596,7 @@ export function step(s, dt) {
       const goal = e.passive && !e.fleeing ? { x: e.x + Math.cos(bearing(e, tg)) * 5, y: e.y + Math.sin(bearing(e, tg)) * 5, sp: 0.05 } : maneuver(s, e, T, tg, dt); // holding fire: hold position
       let vx = goal.x - e.x, vy = goal.y - e.y; const gd = Math.hypot(vx, vy) || 1; vx /= gd; vy /= gd;
       const rep = avoidance(s, e, e.type === 'cruiser' ? 140 : 90); vx += rep.x * 1.8; vy += rep.y * 1.8;
+      const miss = keepClear(s, e); vx += miss.x; vy += miss.y; // don't fly into our ship
       e.h += clamp(angDiff(e.h, Math.atan2(vy, vx)), -(T.turn || 1.5) * dt, (T.turn || 1.5) * dt);
       const sp = T.speed * goal.sp * (gd < 70 ? Math.max(0.3, gd / 70) : 1);
       e.vx = Math.cos(e.h) * sp; e.vy = Math.sin(e.h) * sp;
@@ -755,6 +756,24 @@ function avoidance(s, self, margin) {
   return { x, y };
 }
 
+// Enemy pilots look ahead: if their course and ours meet within a couple of seconds, they veer off to the side
+// that is already opening up. Bumps still happen when our Helm turns into them, but they stop flying straight at us.
+const RUN_LANE = 190;        // strafing runs pass this far to the side of our ship
+const CLEAR_DIST = 150;      // how near a predicted pass may come before they swerve
+const CLEAR_LOOK = 2.5;      // seconds ahead they look
+function keepClear(s, e) {
+  const sh = s.ship, px = e.x - sh.x, py = e.y - sh.y;
+  const rvx = (e.vx || 0) - Math.cos(sh.h) * sh.v, rvy = (e.vy || 0) - Math.sin(sh.h) * sh.v, v2 = rvx * rvx + rvy * rvy;
+  if (v2 < 1) return { x: 0, y: 0 };
+  const tc = clamp(-(px * rvx + py * rvy) / v2, 0, CLEAR_LOOK);
+  const cx = px + rvx * tc, cy = py + rvy * tc, dmin = Math.hypot(cx, cy);
+  if (dmin >= CLEAR_DIST || (tc === 0 && Math.hypot(px, py) > CLEAR_DIST)) return { x: 0, y: 0 };
+  // push toward the side the closest point already lies on (or sideways if dead on)
+  let nx = cx, ny = cy; if (dmin < 1) { nx = -rvy; ny = rvx; }
+  const n = Math.hypot(nx, ny) || 1, k = (1 - dmin / CLEAR_DIST) * 3 * (1 - 0.5 * tc / CLEAR_LOOK);
+  return { x: nx / n * k, y: ny / n * k };
+}
+
 // Pick and fly maneuvers so ships don't just circle. Each one returns a point to steer at and a speed factor.
 function maneuver(s, e, T, tg, dt) {
   let M = e.man;
@@ -763,7 +782,7 @@ function maneuver(s, e, T, tg, dt) {
     let r = Math.random() * sum, k = keys[0];
     for (const key of keys) { r -= w[key]; if (r <= 0) { k = key; break; } }
     const d = dist(e, tg);
-    if (k === 'run' && d < 260) k = 'orbit'; // too close to line up a pass
+    if (k === 'run' && d < 360) k = 'orbit'; // too close to line up a pass
     M = e.man = { k, until: s.t + rand(5, 10), rf: rand(0.75, 1.25), side: Math.random() < 0.5 ? 1 : -1 };
     if (k === 'orbit' && Math.random() < 0.35) e.orbitDir *= -1; // switch direction now and then
     if (k === 'run') { M.a = bearing(e, tg); M.until = s.t + 9; }
@@ -772,10 +791,10 @@ function maneuver(s, e, T, tg, dt) {
     case 'run': { // strafing pass: line up beside the target, blow past it, then swing back around
       const perp = M.a + M.side * Math.PI / 2;
       if (!M.passed) {
-        if (dist(e, tg) < 150) M.passed = true;
-        return { x: tg.x + Math.cos(perp) * 90, y: tg.y + Math.sin(perp) * 90, sp: 1.3 };
+        if (dist(e, tg) < RUN_LANE + 60) M.passed = true;
+        return { x: tg.x + Math.cos(perp) * RUN_LANE, y: tg.y + Math.sin(perp) * RUN_LANE, sp: 1.3 };
       }
-      const out = { x: tg.x + Math.cos(M.a) * 480 + Math.cos(perp) * 90, y: tg.y + Math.sin(M.a) * 480 + Math.sin(perp) * 90 };
+      const out = { x: tg.x + Math.cos(M.a) * 480 + Math.cos(perp) * RUN_LANE, y: tg.y + Math.sin(M.a) * 480 + Math.sin(perp) * RUN_LANE };
       if (dist(e, out) < 80) M.done = true;
       return { ...out, sp: 1.2 };
     }
