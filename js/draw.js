@@ -149,7 +149,20 @@ export function drawTactical(ctx, W, H, v, opt) {
       if (opt.labels && !opt.blipsOnly) label('Boarding shuttle', x + 12, y - 8, '#ffb08a');
       continue;
     }
-    if (opt.blipsOnly) { ctx.fillStyle = '#c9d4e3'; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 10 : 6, 0, Math.PI * 2); ctx.fill(); continue; }
+    if (opt.blipsOnly) { // Helm: an unknown contact is a '?' ring until Science scans it, then a small red hull with its class
+      const known = e.scanned || e.rescan;
+      if (known) {
+        drawEnemy(ctx, x, y, e.h || 0, e.type, e.type === 'cruiser' ? 48 : e.type === 'destroyer' ? 32 : 26, { t: now, lite: true });
+        const nm = SHORT[e.type] || 'Contact', right = x < W * 0.62; // keep the name on screen
+        ctx.font = '13px Chakra Petch, sans-serif';
+        label(nm, right ? x + 16 : x - 16 - ctx.measureText(nm).width, y - 12, e.passive ? '#c9d4e3' : '#ff8a78');
+      } else {
+        ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, e.type === 'cruiser' ? 12 : 8, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ffd27a'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', x, y + 0.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      }
+      continue;
+    }
     const size = { destroyer: 36, frigate: 28, cruiser: 70, platform: 30 }[e.type] * (big ? 1.3 : 0.8) * (D3 ? 0.88 : 1); // the traced hulls are slim, so phones draw them a bit larger; rings and labels match the 3D models
     if (!D3) {
       // jump drive: stretched along its heading and glowing blue as it spools up (leaving) or snaps in (arriving)
@@ -202,15 +215,16 @@ export function drawTactical(ctx, W, H, v, opt) {
 // Arrows at the screen edge for ships and stations that are off screen: red for Ironwake, grey for
 // surrendering ships, blue for the relay and friendlies. avoid: screen rects covered by panels, so the
 // arrow slides inward until it's clear of them.
-// Phones get shorter labels (class instead of full name); Helm only sees blips, so contacts stay anonymous there.
+// Phones get shorter labels (class instead of full name). On Helm, a contact stays unknown until Science scans it.
 const SHORT = { destroyer: 'Cruiser', frigate: 'Frigate', cruiser: 'Dreadnought', platform: 'Sentry' };
 function edgeArrows(ctx, W, H, cx, cy, P, v, avoid, now, o = {}) {
   const items = [];
   if (v.relay) items.push({ o: v.relay, name: o.phone ? 'Relay' : v.relay.name, color: '#5cc8ff' });
   for (const f of v.friendlies || []) items.push({ o: f, name: f.name, color: '#5cc8ff' });
   for (const e of v.enemies || []) {
-    const nm = o.blips ? 'Contact' : o.phone ? (e.scanned ? SHORT[e.type] || 'Contact' : 'Unknown') : e.scanned ? e.name : 'Unknown contact';
-    items.push({ o: e, name: e.status && !o.blips ? `${nm} (${e.status})` : nm, color: o.blips ? '#c9d4e3' : e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' && !o.blips });
+    const known = e.scanned || (o.blips && e.rescan);
+    const nm = o.phone ? (known ? SHORT[e.type] || 'Contact' : 'Unknown') : e.scanned ? e.name : 'Unknown contact';
+    items.push({ o: e, name: e.status ? `${nm} (${e.status})` : nm, color: o.blips && !known ? '#ffd27a' : e.passive ? '#c9d4e3' : '#ff6b5a', big: e.type === 'cruiser' && known });
   }
   const m = o.phone ? 14 : 26, top = o.phone ? 14 : 62, inRect = (x, y) => avoid.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10);
   ctx.font = o.phone ? '11px Chakra Petch, sans-serif' : '13px Chakra Petch, sans-serif';
