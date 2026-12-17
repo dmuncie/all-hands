@@ -183,7 +183,8 @@ export default {
           : 'Good work out there. A victory and your crew pulled Captain Kesh out of an escape pod. An Ironwake captain, alive.' },
         { who: 'vasko', text: 'She will stand trial at Bastion Station, in public. The fringe worlds need to see what rebellion costs. Bring her in.' },
         { who: 'kesh', text: fate === 'prisoner' ? 'A show trial. You know what happens to me and my crew once the cameras are off.' : 'You already destroyed my ship. Now he wants to put me on display, that’s what happens when you stand up for freedom.' },
-        { who: 'kesh', text: 'I surrendered to you, Captain, not to him. Give me a shuttle and a head start, and I will pull my crew out of this war.' }],
+        { who: 'kesh', text: fate === 'prisoner' ? 'I surrendered to you, Captain, not to him. Give me a shuttle and a head start, and I will pull my crew out of this war.'
+          : 'I tried to surrender, Captain. You destroyed my ship anyway, and my crew with it. Give me a shuttle and a head start, and I will find out who sent us here to die.' }],
       vote: { id: 'kesh', q: 'What do we do with Captain Kesh?', fallback: 'handover',
         opts: [{ id: 'handover', label: 'Hand her over at Bastion Station' }, { id: 'release', label: 'Give her a shuttle and let her go' }] },
       after: {
