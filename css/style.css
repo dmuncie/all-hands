@@ -443,3 +443,7 @@ button.link { width: auto; margin: 0; padding: 4px 6px; background: none; border
 .tip b { color: var(--role); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
 .tip i { color: var(--mute, #8a97a8); font-size: 12px; font-style: normal; }
 .tip.hidden { display: none; }
+
+/* Engineering: the hull row is one line, so all five rows fit above a phone's navigation bar */
+.hullrow .mini .name { font-weight: 700; color: var(--ink); font-size: 17px; margin-right: 2px; }
+.hullrow .mini .st { margin-left: 4px; }

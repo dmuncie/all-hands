@@ -258,7 +258,7 @@ export function startHost(app) {
   $('free').addEventListener('click', () => launch('free'));
   $('debrief-btn').addEventListener('click', () => startScene());
   $('restart').addEventListener('click', () => {
-    running = false; game = newGame('free');
+    running = false; game = newGame('free'); prev = null;
     $('over').classList.add('hidden'); $('corner').classList.add('hidden'); $('lobby').classList.remove('hidden');
     hideLineup(); showLobbyShip(); clearTimeout(sceneTimer); pendingScene = null;
     broadcastAll({ t: 'lobby' });
@@ -480,7 +480,7 @@ export function startHost(app) {
     // How far we are between the last two sim steps: the time left in the accumulator plus time since it was topped up.
     const a = Math.max(0, Math.min(1, (acc + (performance.now() - last) / 1000) / TICK));
     const L = (p, c) => p + (c - p) * a, LA = (p, c) => p + Math.atan2(Math.sin(c - p), Math.cos(c - p)) * a;
-    const g = game.ship, P = prev || capture();
+    const g = game.ship, P = (running && prev) || capture(); // a stale capture from the last game made the lobby ship twitch
     const rv = { ...v, ship: { ...v.ship, x: L(P.x, g.x), y: L(P.y, g.y), h: LA(P.h, g.h) },
       enemies: v.enemies.map((e) => { const ge = game.enemies.find((q) => q.id === e.id), pe = P.e.get(e.id) || [ge.x, ge.y, ge.h];
         return { ...e, x: L(pe[0], ge.x), y: L(pe[1], ge.y), h: LA(pe[2], ge.h) }; }) };

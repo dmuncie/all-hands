@@ -464,8 +464,7 @@ const BUILD = {
         <div class="teams" id="teams"></div></div>
       <div class="panel grow col" id="systems">
         <div class="sysrow hullrow" data-sys="hull">
-          <div class="top"><div class="nm"><span class="name">Hull</span><span class="st" data-status></span></div></div>
-          <div class="bot"><div class="mini wide">Hull <span data-hpv></span><div class="bar hp"><i data-hp></i></div></div>
+          <div class="bot"><div class="mini wide"><span class="name">Hull</span> <span data-hpv></span> <span class="st" data-status></span><div class="bar hp"><i data-hp></i></div></div>
             <button class="btn sm fix" data-team="0">Fix 1</button><button class="btn sm fix" data-team="1">Fix 2</button></div>
         </div>${SYSTEMS.map((k) => `
         <div class="sysrow" data-sys="${k}">
@@ -498,7 +497,7 @@ const BUILD = {
         { // the hull: teams patch it between hits, up to HULL_PATCH
           const row = body.querySelector('.hullrow'), cap = s.hull >= HULL_PATCH;
           row.querySelector('[data-hp]').style.width = s.hull + '%'; row.querySelector('[data-hpv]').textContent = Math.round(s.hull) + '%';
-          setHTML(row.querySelector('[data-status]'), s.hull < 25 ? '<span class="fire">CRITICAL</span>' : cap ? `<span class="small">patch limit ${HULL_PATCH}%</span>` : '');
+          setHTML(row.querySelector('[data-status]'), s.hull < 25 ? '<span class="fire">CRITICAL</span>' : `<span class="small">patches to ${HULL_PATCH}%</span>`);
           row.querySelectorAll('[data-team]').forEach((b) => {
             const here = s.teams[Number(b.dataset.team)] === 'hull';
             b.classList.toggle('on', here); b.classList.remove('need');
